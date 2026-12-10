@@ -4,4 +4,6 @@ backend-java/config/db-prod.properties
 
 backend-java/target/
 *.class
+native/konde-metric/*.exe
+native/konde-metric/*.obj
 .cursor/
