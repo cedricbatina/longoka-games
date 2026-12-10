@@ -33,7 +33,7 @@ public final class NounClassMorphology {
   }
 
   public static Analysis analyzePair(String singular, String plural) {
-    String singularPrefix = prefixFor(singular, false);
+    String singularPrefix = singularPrefixIsTheme(singular, plural) ? "" : prefixFor(singular, false);
     String pluralPrefix = prefixFor(plural, true);
     List<String> candidates = new ArrayList<>();
     for (ClassPair pair : ClassPair.values()) {
@@ -62,6 +62,23 @@ public final class NounClassMorphology {
       return approved.equals(analysis.nounClass()) ? "agreement" : "contradiction";
     }
     return analysis.candidates().contains(approved) ? "compatible" : "contradiction";
+  }
+
+  /**
+   * Le préfixe singulier est omis sur certains substantifs.
+   * {@code bundu}/{@code mabundu} et {@code kumi}/{@code makumi} : le pluriel est
+   * {@code ma} plus le thème, et {@code kumi} reste {@code dikumi}.
+   * L'attaque visible n'est pas alors le préfixe de classe.
+   */
+  private static boolean singularPrefixIsTheme(String singular, String plural) {
+    String sg = normalize(singular);
+    String pl = normalize(plural);
+    if (sg.isEmpty()) return false;
+    String pluralPrefix = prefixFor(pl, true);
+    if ("ma".equals(pluralPrefix) && pl.equals(pluralPrefix + sg)) return true;
+    int space = sg.indexOf(' ');
+    String head = space < 0 ? sg : sg.substring(0, space);
+    return "kumi".equals(head);
   }
 
   private static String prefixFor(String form, boolean plural) {
