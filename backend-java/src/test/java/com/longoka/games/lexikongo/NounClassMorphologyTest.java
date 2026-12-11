@@ -19,13 +19,46 @@ class NounClassMorphologyTest {
     assertEquals("agreement", NounClassMorphology.relation("mu-ba", "muntu", "bantu"));
     assertEquals("agreement", NounClassMorphology.relation("mu-mi", "musamu", "misamu"));
     assertEquals("agreement", NounClassMorphology.relation("ki-bi", "kinsamu", "binsamu"));
-    assertEquals("contradiction", NounClassMorphology.relation("bu-ma", "diambu", "maambu"));
+    assertEquals("prepared", NounClassMorphology.relation("bu-ma", "diambu", "maambu"));
     assertEquals("agreement", NounClassMorphology.relation("ki-bi", "kima", "bima"));
     assertEquals("contradiction", NounClassMorphology.relation("mu-ba", "kima", "bima"));
-    assertEquals("compatible", NounClassMorphology.relation("di-ma", "kumi", "makumi"));
-    assertEquals("compatible", NounClassMorphology.relation("di-ma", "bundu", "mabundu"));
-    assertEquals("compatible", NounClassMorphology.relation("di-ma", "kumi na mosi", ""));
+    assertEquals("settled", NounClassMorphology.relation("di-ma", "kumi", "makumi"));
+    assertEquals("settled", NounClassMorphology.relation("di-ma", "bundu", "mabundu"));
+    assertEquals("settled", NounClassMorphology.relation("di-ma", "kumi na mosi", ""));
     assertEquals("agreement", NounClassMorphology.relation("ku-ma", "kuulu", "maalu"));
+  }
+
+  @Test
+  void themeRuleDoesNotForceDiMa() {
+    NounClassMorphology.Analysis kuma = NounClassMorphology.analyzePair("kuma", "makuma");
+    assertEquals("ambiguous", kuma.status());
+    assertEquals(null, kuma.nounClass());
+    assertEquals(null, NounClassMorphology.founderDecision("kuma", "makuma"));
+    assertEquals("di-ma", NounClassMorphology.analyzePair("dikakani", "madikakani").nounClass());
+    assertEquals("agreement", NounClassMorphology.relationBeforeThemeRule("bu-ma", "bundu", "mabundu"));
+    assertEquals("compatible", NounClassMorphology.relationAtThemeRule("bu-ma", "bundu", "mabundu"));
+  }
+
+  @Test
+  void onePrefixOrSubclassDoesNotBecomeAContradiction() {
+    assertEquals("unmapped", NounClassMorphology.relation("n-zi", "bungu", ""));
+    assertEquals("unmapped", NounClassMorphology.relation("di-ma", "nana", ""));
+    assertEquals("agreement", NounClassMorphology.relation("n-zi", "ngonda", "ngonda"));
+    assertEquals("unmapped", NounClassMorphology.relation("mu-ba", "ngeye", ""));
+    assertEquals("source-data", NounClassMorphology.review("mu-ba", "ngeye", ""));
+    assertEquals("lu-zi", NounClassMorphology.analyzePair("ludikilua", "zindikilua").nounClass());
+    assertEquals("contradiction", NounClassMorphology.relation("n-zi", "ludikilua", "zindikilua"));
+    assertEquals("lexical-candidate", NounClassMorphology.review("n-zi", "ludikilua", "zindikilua"));
+    assertEquals("lu-ma", NounClassMorphology.analyzePair("lukonko", "makonko").nounClass());
+    assertEquals("contradiction", NounClassMorphology.relation("di-ma", "lukonko", "makonko"));
+    NounClassMorphology.Analysis sana = NounClassMorphology.analyzePair("sana", "bisana");
+    assertEquals("ambiguous", sana.status());
+    assertTrue(sana.candidates().contains("ki-bi"));
+    assertEquals(null, NounClassMorphology.founderDecision("sana", "bisana"));
+    assertEquals("prepared", NounClassMorphology.relation("lu-tu", "lubamba", "zimbamba"));
+    assertEquals("lexical-candidate", NounClassMorphology.review("fi-bi", "kifu", "bifu"));
+    assertFalse(NounClassMorphology.usableInGrammarGame("bu-ma", "diambu", "maambu"));
+    assertTrue(NounClassMorphology.usableInGrammarGame("di-ma", "kumi", "makumi"));
   }
 
   @Test
@@ -36,6 +69,7 @@ class NounClassMorphologyTest {
     NounClassMorphology.Analysis kumi = NounClassMorphology.analyzePair("kumi", "makumi");
     assertEquals("ambiguous", kumi.status());
     assertEquals(null, kumi.nounClass());
+    assertEquals("di-ma", NounClassMorphology.founderDecision("kumi", "makumi").nounClass());
     assertFalse(NounClassMorphology.relation("bu-ma", "diambu", "maambu").equals("agreement"));
     assertTrue(NounClassMorphology.relation("mu-ba", "muntu", "bantu").equals("agreement"));
   }

@@ -37,11 +37,16 @@ public final class NounClassDivergenceScan {
     report.put("canon_write", false);
     report.put("idempotent", true);
     ArrayNode contradictions = report.putArray("contradictions");
+    ArrayNode unmappedRows = report.putArray("unmapped");
+    ArrayNode prepared = report.putArray("prepared_corrections");
+    ArrayNode shifts = report.putArray("agreement_shifts");
     int approved = 0;
     int agreement = 0;
     int compatible = 0;
     int contradiction = 0;
     int unmapped = 0;
+    int settled = 0;
+    int preparedCount = 0;
     int unclassified = 0;
 
     String sql = """
@@ -62,22 +67,40 @@ public final class NounClassDivergenceScan {
         String plural = rows.getString("plural");
         String approvedClass = rows.getString("class_name");
         String relation = NounClassMorphology.relation(approvedClass, singular, plural);
+        String beforeTheme = NounClassMorphology.relationBeforeThemeRule(approvedClass, singular, plural);
+        String atTheme = NounClassMorphology.relationAtThemeRule(approvedClass, singular, plural);
+        if ("agreement".equals(beforeTheme) && !"agreement".equals(atTheme)) {
+          ObjectNode shift = shifts.addObject();
+          shift.put("singular", singular);
+          shift.put("plural", plural == null ? "" : plural);
+          shift.put("lexicon_class", approvedClass == null ? "" : approvedClass);
+          shift.put("before", beforeTheme);
+          shift.put("after_theme_rule", atTheme);
+        }
         switch (relation) {
           case "agreement" -> agreement++;
           case "compatible" -> compatible++;
+          case "settled" -> settled++;
+          case "prepared" -> {
+            preparedCount++;
+            NounClassMorphology.FounderDecision decision = NounClassMorphology.founderDecision(singular, plural);
+            ObjectNode correction = prepared.addObject();
+            correction.put("singular", singular);
+            correction.put("plural", plural == null ? "" : plural);
+            correction.put("from", approvedClass == null ? "" : approvedClass);
+            correction.put("to", decision == null ? "" : decision.nounClass());
+            correction.put("basis", decision == null ? "" : decision.basis());
+            correction.put("applied", false);
+            correction.put("consumable_as_canon", false);
+          }
           case "contradiction" -> {
             contradiction++;
-            NounClassMorphology.Analysis analysis = NounClassMorphology.analyzePair(singular, plural);
-            ObjectNode row = contradictions.addObject();
-            row.put("singular", singular);
-            row.put("plural", plural == null ? "" : plural);
-            row.put("lexicon_class", approvedClass == null ? "" : approvedClass);
-            row.put("morphology_status", analysis.status());
-            row.put("morphology_class", analysis.nounClass() == null ? "" : analysis.nounClass());
-            row.put("relation", "contradiction");
-            row.put("consumable_as_canon", false);
+            addReviewed(contradictions, singular, plural, approvedClass, relation);
           }
-          case "unmapped" -> unmapped++;
+          case "unmapped" -> {
+            unmapped++;
+            addReviewed(unmappedRows, singular, plural, approvedClass, relation);
+          }
           default -> unclassified++;
         }
       }
@@ -89,7 +112,23 @@ public final class NounClassDivergenceScan {
     counts.put("compatible", compatible);
     counts.put("contradiction", contradiction);
     counts.put("unmapped", unmapped);
+    counts.put("settled", settled);
+    counts.put("prepared", preparedCount);
     counts.put("unclassified", unclassified);
     return report;
+  }
+
+  private static void addReviewed(ArrayNode target, String singular, String plural, String approvedClass, String relation) {
+    NounClassMorphology.Analysis analysis = NounClassMorphology.analyzePair(singular, plural);
+    ObjectNode row = target.addObject();
+    row.put("singular", singular);
+    row.put("plural", plural == null ? "" : plural);
+    row.put("lexicon_class", approvedClass == null ? "" : approvedClass);
+    row.put("morphology_status", analysis.status());
+    row.put("morphology_class", analysis.nounClass() == null ? "" : analysis.nounClass());
+    row.put("relation", relation);
+    row.put("review", NounClassMorphology.review(approvedClass, singular, plural));
+    row.put("consumable_as_canon", false);
+    row.put("usable_in_grammar_game", NounClassMorphology.usableInGrammarGame(approvedClass, singular, plural));
   }
 }

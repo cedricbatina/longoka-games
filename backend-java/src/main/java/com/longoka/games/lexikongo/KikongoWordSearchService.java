@@ -120,6 +120,11 @@ public class KikongoWordSearchService {
         break;
       }
 
+      String className = w.getNominalClass() == null ? "" : w.getNominalClass().getClassName();
+      if (!NounClassMorphology.usableInGrammarGame(className, w.getSingular(), w.getPlural())) {
+        continue;
+      }
+
       String baseForm = chooseBaseForm(w);
       if (baseForm == null || baseForm.isBlank()) {
         continue;
