@@ -20,11 +20,59 @@ public final class NounClassDivergenceScan {
   private NounClassDivergenceScan() {}
 
   public static void main(String[] args) throws Exception {
-    Path output = Path.of(args.length > 0 ? args[0] : "target/noun-class-divergence.v1.json");
-    ObjectNode report = scan();
+    boolean exportRoots = args.length > 0 && "--nzeyitu-export".equals(args[0]);
+    if (exportRoots && args.length != 2) throw new IllegalArgumentException("--nzeyitu-export <local-json-path>");
+    Path output = Path.of(exportRoots ? args[1] : args.length > 0 ? args[0] : "target/noun-class-divergence.v1.json");
+    ObjectNode report = exportRoots ? exportRecordedRoots() : scan();
     Files.createDirectories(output.getParent() == null ? Path.of(".") : output.getParent());
     new ObjectMapper().writerWithDefaultPrettyPrinter().writeValue(output.toFile(), report);
-    System.out.println("noun-class-divergence " + report.get("counts") + " -> " + output.toAbsolutePath());
+    System.out.println((exportRoots ? "nzeyitu-input " : "noun-class-divergence ") + report.get("counts") + " -> " + output.toAbsolutePath());
+  }
+
+  // Machine exchange, not a linguistic approval or a lexicon mutation.
+  static ObjectNode exportRecordedRoots() throws Exception {
+    ObjectNode report = new ObjectMapper().createObjectNode();
+    report.put("schema_version", "1.0");
+    report.put("source", "longoka-games:Lexikongo.words.root");
+    report.put("field", "root");
+    report.put("language", "kg");
+    report.put("created_at", Instant.now().toString());
+    report.put("canon", false);
+    report.put("ai_calls", 0);
+    report.put("root_status", "recorded_not_independently_validated");
+    ArrayNode entries = report.putArray("entries");
+    int approved = 0, missing = 0, unsupported = 0;
+    String sql = "SELECT word_id, root FROM words WHERE is_approved = 1 ORDER BY word_id";
+    try (Connection connection = DbConfig.openLexikongoConnection()) {
+      connection.setReadOnly(true);
+      try (PreparedStatement statement = connection.prepareStatement(sql);
+          ResultSet rows = statement.executeQuery()) {
+        while (rows.next()) {
+          approved++;
+          String root = rows.getString("root");
+          String candidate = structuralRoot(root);
+          if (root == null || root.isBlank()) { missing++; continue; }
+          if (candidate == null) { unsupported++; continue; }
+          ObjectNode entry = entries.addObject();
+          entry.put("word_id", rows.getInt("word_id"));
+          entry.put("radical", candidate);
+          entry.put("recorded_root", root);
+        }
+      }
+    }
+    ObjectNode counts = report.putObject("counts");
+    counts.put("approved", approved);
+    counts.put("exported", entries.size());
+    counts.put("missing_root", missing);
+    counts.put("unsupported_root", unsupported);
+    return report;
+  }
+
+  static String structuralRoot(String root) {
+    if (root == null) return null;
+    String value = root.trim().toLowerCase(java.util.Locale.ROOT);
+    // No prefix stripping, no transliteration, no fallback to singular/plural.
+    return value.matches("[a-z]+") ? value : null;
   }
 
   static ObjectNode scan() throws Exception {
