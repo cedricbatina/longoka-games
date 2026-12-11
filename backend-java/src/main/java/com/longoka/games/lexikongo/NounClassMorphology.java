@@ -65,6 +65,9 @@ public final class NounClassMorphology {
     if ("diambu".equals(sg) && (pl.isEmpty() || "maambu".equals(pl))) {
       return new FounderDecision("diambu", "di-ma", "founder-2026-12-11");
     }
+    if (("kisanu".equals(sg) || "sanu".equals(sg)) && "bisanu".equals(pl)) {
+      return new FounderDecision("kisanu", "ki-bi", "founder-2026-12-11");
+    }
     if ("bundu".equals(sg) && "mabundu".equals(pl)) {
       return new FounderDecision("bundu", "di-ma", "journal-2026-08-15");
     }
