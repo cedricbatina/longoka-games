@@ -41,14 +41,19 @@ public final class NounClassDivergenceScan {
     report.put("ai_calls", 0);
     report.put("root_status", "recorded_not_independently_validated");
     ArrayNode entries = report.putArray("entries");
+    ArrayNode surfaces = report.putArray("surfaces");
     int approved = 0, missing = 0, unsupported = 0;
-    String sql = "SELECT word_id, root FROM words WHERE is_approved = 1 ORDER BY word_id";
+    String sql = "SELECT word_id, root, singular, plural FROM words WHERE is_approved = 1 ORDER BY word_id";
     try (Connection connection = DbConfig.openLexikongoConnection()) {
       connection.setReadOnly(true);
       try (PreparedStatement statement = connection.prepareStatement(sql);
           ResultSet rows = statement.executeQuery()) {
         while (rows.next()) {
           approved++;
+          ObjectNode surface = surfaces.addObject();
+          surface.put("word_id", rows.getInt("word_id"));
+          surface.put("singular", rows.getString("singular"));
+          surface.put("plural", rows.getString("plural"));
           String root = rows.getString("root");
           String candidate = structuralRoot(root);
           if (root == null || root.isBlank()) { missing++; continue; }
