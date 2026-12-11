@@ -1,3 +1,5 @@
+#include <chrono>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -59,6 +61,7 @@ static Metric measure(const std::string& source) {
 }
 
 int main(int argc, char** argv) {
+  const auto processStarted = std::chrono::steady_clock::now();
   if (argc < 2) {
     std::cerr << "usage: konde_metric <glyph-bundle> [repeats]\n";
     return 2;
@@ -71,17 +74,24 @@ int main(int argc, char** argv) {
   std::ostringstream buffer;
   buffer << input.rdbuf();
   std::string source = buffer.str();
+  const auto inputBytes = static_cast<long long>(source.size());
   for (size_t escaped = source.find("\\\""); escaped != std::string::npos; escaped = source.find("\\\"", escaped)) {
     source.replace(escaped, 2, "\"");
   }
   int repeats = argc > 2 ? std::atoi(argv[2]) : 1;
   if (repeats < 1) repeats = 1;
   Metric metric;
+  const auto computeStarted = std::chrono::steady_clock::now();
   for (int i = 0; i < repeats; i++) metric = measure(source);
+  const auto computeUs = std::chrono::duration_cast<std::chrono::microseconds>(
+    std::chrono::steady_clock::now() - computeStarted).count();
+  const auto processUs = std::chrono::duration_cast<std::chrono::microseconds>(
+    std::chrono::steady_clock::now() - processStarted).count();
   std::cout << "{\"schema_version\":\"1.0\",\"external_id\":\"konde:metric-simulation\","
             << "\"source\":\"longoka-games\",\"canon_write\":false,\"hypothesis_status\":\"not-canon\","
             << "\"coordinates\":" << metric.coordinates << ",\"multiple_of_5\":" << metric.multipleOf5
             << ",\"multiple_of_40\":" << metric.multipleOf40 << ",\"multiple_of_400\":" << metric.multipleOf400
-            << ",\"repeats\":" << repeats << "}\n";
+            << ",\"repeats\":" << repeats << ",\"input_bytes\":" << inputBytes
+            << ",\"compute_us\":" << computeUs << ",\"process_us\":" << processUs << "}\n";
   return 0;
 }
