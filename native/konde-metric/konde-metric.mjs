@@ -37,13 +37,17 @@ export function kondeMetricReport(metric) {
 
 const invoked = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href
 if (invoked) {
+  const processStarted = performance.now()
   const source = readFileSync(process.argv[2], 'utf8')
   const repeats = Math.max(1, Number(process.argv[3] || 1))
-  const started = performance.now()
+  const computeStarted = performance.now()
   let metric = measureKondeSource(source)
   for (let i = 1; i < repeats; i += 1) metric = measureKondeSource(source)
   const report = kondeMetricReport(metric)
   report.repeats = repeats
-  report.elapsed_ms = Math.round(performance.now() - started)
+  report.input_bytes = Buffer.byteLength(source)
+  report.compute_ms = Math.round(performance.now() - computeStarted)
+  report.process_ms = Math.round(performance.now() - processStarted)
+  report.elapsed_ms = report.compute_ms
   process.stdout.write(JSON.stringify(report) + '\n')
 }

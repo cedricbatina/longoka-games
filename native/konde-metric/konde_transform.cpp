@@ -1,0 +1,158 @@
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+// Primitives formelles sur un carré synthétique.
+// Ce ne sont pas les glyphes publiés, ni une preuve cosmogonique.
+// Les noms POL, MIR, ROT, SCALE, INV, PROJ, MOV, EQ reprennent
+// la table neutre déjà écrite. Le facteur 2 est un paramètre entier.
+
+struct Pt {
+  long x;
+  long y;
+};
+
+using Fig = std::vector<Pt>;
+
+static bool same(const Fig& a, const Fig& b) {
+  if (a.size() != b.size()) return false;
+  for (size_t i = 0; i < a.size(); i++) {
+    if (a[i].x != b[i].x || a[i].y != b[i].y) return false;
+  }
+  return true;
+}
+
+static Fig polMinus(const Fig& fig) {
+  Fig out;
+  for (const Pt& p : fig) out.push_back({-p.x, -p.y});
+  return out;
+}
+
+static Fig mirrorVertical(const Fig& fig, long cx) {
+  Fig out;
+  for (const Pt& p : fig) out.push_back({2 * cx - p.x, p.y});
+  return out;
+}
+
+static Fig rotate90(const Fig& fig, long cx, long cy) {
+  Fig out;
+  for (const Pt& p : fig) {
+    const long dx = p.x - cx;
+    const long dy = p.y - cy;
+    out.push_back({cx - dy, cy + dx});
+  }
+  return out;
+}
+
+static Fig scaleFrom(const Fig& fig, long cx, long cy, long factor) {
+  Fig out;
+  for (const Pt& p : fig) {
+    out.push_back({cx + factor * (p.x - cx), cy + factor * (p.y - cy)});
+  }
+  return out;
+}
+
+static Fig moveBy(const Fig& fig, long dx, long dy) {
+  Fig out;
+  for (const Pt& p : fig) out.push_back({p.x + dx, p.y + dy});
+  return out;
+}
+
+static Fig reverseOrder(const Fig& fig) {
+  Fig out;
+  for (auto it = fig.rbegin(); it != fig.rend(); ++it) out.push_back(*it);
+  return out;
+}
+
+static Fig projectHorizontal(const Fig& fig, long cy) {
+  Fig out;
+  for (const Pt& p : fig) out.push_back({p.x, cy});
+  return out;
+}
+
+static long centroidX(const Fig& fig) {
+  long sum = 0;
+  for (const Pt& p : fig) sum += p.x;
+  return sum / static_cast<long>(fig.size());
+}
+
+static long centroidY(const Fig& fig) {
+  long sum = 0;
+  for (const Pt& p : fig) sum += p.y;
+  return sum / static_cast<long>(fig.size());
+}
+
+static std::string points(const Fig& fig) {
+  std::ostringstream out;
+  for (size_t i = 0; i < fig.size(); i++) {
+    if (i) out << ' ';
+    out << fig[i].x << ',' << fig[i].y;
+  }
+  return out.str();
+}
+
+int main(int argc, char** argv) {
+  if (argc < 2) {
+    std::cerr << "usage: konde_transform <output-dir>\n";
+    return 2;
+  }
+  const std::string dir = argv[1];
+  const Fig square = {{0, 0}, {40, 0}, {40, 40}, {0, 40}};
+  const long cx = 20;
+  const long cy = 20;
+  const bool polarityTwice = same(polMinus(polMinus(square)), square);
+  const bool mirrorTwice = same(mirrorVertical(mirrorVertical(square, cx), cx), square);
+  Fig turned = square;
+  for (int i = 0; i < 4; i++) turned = rotate90(turned, cx, cy);
+  const bool rotationFour = same(turned, square);
+  const Fig expanded = scaleFrom(square, cx, cy, 2);
+  Fig retracted = expanded;
+  for (Pt& p : retracted) {
+    p.x = cx + (p.x - cx) / 2;
+    p.y = cy + (p.y - cy) / 2;
+  }
+  const bool scaleInverse = same(retracted, square);
+  const bool moveRoundTrip = same(moveBy(moveBy(square, 10, -5), -10, 5), square);
+  const bool reverseTwice = same(reverseOrder(reverseOrder(square)), square);
+  const Fig projected = projectHorizontal(square, cy);
+  bool projectionLosesY = true;
+  for (const Pt& p : projected) if (p.y != cy) projectionLosesY = false;
+  const Fig rotated = rotate90(square, cx, cy);
+  const Fig mirrored = mirrorVertical(rotated, cx);
+  const Fig composed = moveBy(mirrored, 10, 0);
+  const bool equilibrium = centroidX(rotated) == cx && centroidY(rotated) == cy
+    && centroidX(mirrored) == cx && centroidY(mirrored) == cy;
+
+  std::ofstream json(dir + "/transform.json");
+  std::ofstream svg(dir + "/transform.svg");
+  if (!json || !svg) {
+    std::cerr << "unwritable\n";
+    return 2;
+  }
+  json << "{\"schema_version\":\"1.0\",\"external_id\":\"kongo-math:formal-transform\","
+       << "\"source\":\"longoka-games\",\"canon_write\":false,\"knowledge_status\":\"formal-primitive\","
+       << "\"not\":[\"cosmogony\",\"founder-prescription\",\"demonstrated-physics\"],"
+       << "\"consumer\":\"svg\",\"consumer_contract\":\"vectorcraft-svg-import\","
+       << "\"input\":\"synthetic-square\",\"scale_parameter\":2,"
+       << "\"operators\":[\"POL-\",\"MIR\",\"ROT\",\"SCALE\",\"INV\",\"PROJ\",\"MOV\",\"EQ\"],"
+       << "\"invariants\":{\"polarity_twice\":" << (polarityTwice ? "true" : "false")
+       << ",\"mirror_twice\":" << (mirrorTwice ? "true" : "false")
+       << ",\"rotation_four\":" << (rotationFour ? "true" : "false")
+       << ",\"scale_inverse\":" << (scaleInverse ? "true" : "false")
+       << ",\"move_round_trip\":" << (moveRoundTrip ? "true" : "false")
+       << ",\"reverse_twice\":" << (reverseTwice ? "true" : "false")
+       << ",\"projection_loses_y\":" << (projectionLosesY ? "true" : "false")
+       << ",\"centroid_preserved\":" << (equilibrium ? "true" : "false") << "},"
+       << "\"composed_points\":\"" << points(composed) << "\"}\n";
+  svg << "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-10 -30 90 90\">\n"
+      << "  <polyline points=\"" << points(square) << "\" fill=\"none\" stroke=\"#48615a\"/>\n"
+      << "  <polyline points=\"" << points(composed) << "\" fill=\"none\" stroke=\"#17322b\"/>\n"
+      << "</svg>\n";
+  if (!polarityTwice || !mirrorTwice || !rotationFour || !scaleInverse || !moveRoundTrip
+      || !reverseTwice || !projectionLosesY || !equilibrium) {
+    return 1;
+  }
+  return 0;
+}
