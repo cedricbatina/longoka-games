@@ -62,6 +62,18 @@ class NounClassMorphologyTest {
   }
 
   @Test
+  void sanuOmissionRetainsKiBiWithoutGeneralizing() {
+    assertEquals("settled", NounClassMorphology.relation("ki-bi", "kisanu", "bisanu"));
+    assertEquals("settled", NounClassMorphology.relation("ki-bi", "sanu", "bisanu"));
+    assertEquals("prepared", NounClassMorphology.relation("fi-bi", "sanu", "bisanu"));
+    assertTrue(NounClassMorphology.usableInGrammarGame("ki-bi", "sanu", "bisanu"));
+    assertFalse(NounClassMorphology.usableInGrammarGame("fi-bi", "sanu", "bisanu"));
+    assertEquals(null, NounClassMorphology.founderDecision("sana", "bisana"));
+    assertEquals(null, NounClassMorphology.founderDecision("sanu", ""));
+    assertEquals(null, NounClassMorphology.founderDecision("sanu", "masanu"));
+  }
+
+  @Test
   void contradictionStaysOutOfTheCanon() {
     NounClassMorphology.Analysis analysis = NounClassMorphology.analyzePair("diambu", "maambu");
     assertEquals("likely", analysis.status());
