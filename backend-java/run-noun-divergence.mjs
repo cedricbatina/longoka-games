@@ -21,9 +21,14 @@ env.LEX_DB_NAME = env.NUXT_MYSQL_DATABASE || env.DB_NAME || env.LEX_DB_NAME
 env.LEX_DB_USER = env.NUXT_MYSQL_USER || env.DB_USER || env.LEX_DB_USER
 env.LEX_DB_PASS = env.NUXT_MYSQL_PASSWORD ?? env.DB_PASSWORD ?? env.LEX_DB_PASS ?? ''
 
+const args = process.argv.slice(2)
+if (args.length && (args.length !== 1 || args[0] !== '--nzeyitu-export')) throw new Error('Usage: node run-noun-divergence.mjs [--nzeyitu-export]')
+const mavenArgs = ['-o', '-q', 'compile', 'exec:java', '-Dexec.mainClass=com.longoka.games.lexikongo.NounClassDivergenceScan']
+if (args.length) mavenArgs.push('-Dexec.args="--nzeyitu-export target/nzeyitu-input.json"')
 const child = spawn(
   'mvn',
-  ['-o', '-q', 'exec:java', '-Dexec.mainClass=com.longoka.games.lexikongo.NounClassDivergenceScan'],
+  mavenArgs,
   { env, stdio: 'inherit', shell: true },
 )
+child.on('error', error => { console.error(error.message); process.exitCode = 1 })
 child.on('exit', (code) => process.exit(code ?? 1))
