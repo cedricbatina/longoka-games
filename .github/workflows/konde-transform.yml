@@ -41,6 +41,10 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -pedantic native/konde-metric/transport_test.cpp -o transport_test
           ./transport_test
+      - name: Test stochastic primitives
+        run: |
+          g++ -std=c++17 -Wall -Wextra -pedantic native/konde-metric/stochastic_test.cpp -o stochastic_test
+          ./stochastic_test
       - name: Compile and run the existing formal transform
         run: |
           set -euo pipefail
