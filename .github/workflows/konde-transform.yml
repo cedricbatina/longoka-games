@@ -41,6 +41,14 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -pedantic native/konde-metric/transport_test.cpp -o transport_test
           ./transport_test
+      - name: Test growth and ramification primitives
+        run: |
+          g++ -std=c++17 -Wall -Wextra -pedantic native/konde-metric/growth_test.cpp -o growth_test
+          ./growth_test
+      - name: Test automata and propagation primitives
+        run: |
+          g++ -std=c++17 -Wall -Wextra -pedantic native/konde-metric/automata_test.cpp -o automata_test
+          ./automata_test
       - name: Compile and run the existing formal transform
         run: |
           set -euo pipefail
