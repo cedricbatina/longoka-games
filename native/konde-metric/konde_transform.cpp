@@ -1,3 +1,6 @@
+#include <array>
+#include <map>
+#include <utility>
 #include <fstream>
 #include <cmath>
 #include <functional>
@@ -148,6 +151,50 @@ static bool exportKonde(const std::string& dir,long x,long y,long w,long h) {
   return out && svg && edges.size()==static_cast<size_t>(3*w*h+w+h);
 }
 
+
+static bool exportTopology(const std::string& dir,long x,long y,long w,long h) {
+  const auto edges=kondeWindow(x,y,w,h);
+  const long vertices=(w+1)*(h+1), faces=2*w*h;
+  const auto id=[=](long i,long j){return (j-y)*(w+1)+(i-x);};
+  std::map<std::pair<long,long>,int> incidence;
+  for(const auto& e:edges) {
+    long a=id(e.a.x,e.a.y),b=id(e.b.x,e.b.y);
+    if(a>b) std::swap(a,b);
+    if(!incidence.emplace(std::make_pair(a,b),0).second) return false;
+  }
+  std::vector<std::array<long,3>> triangles;
+  for(long j=y;j<y+h;++j) for(long i=x;i<x+w;++i) {
+    const long a=id(i,j),b=id(i+1,j),c=id(i+1,j+1),d=id(i,j+1);
+    if((i+j)%2==0) {triangles.push_back({a,b,c});triangles.push_back({a,c,d});}
+    else {triangles.push_back({a,b,d});triangles.push_back({b,c,d});}
+  }
+  for(const auto& t:triangles) for(int k=0;k<3;++k) {
+    long a=t[k],b=t[(k+1)%3];if(a>b) std::swap(a,b);
+    auto it=incidence.find({a,b});if(it==incidence.end()) return false;
+    ++it->second;
+  }
+  long boundary=0;
+  for(const auto& e:incidence) {
+    if(e.second==1) ++boundary;
+    else if(e.second!=2) return false;
+  }
+  if(boundary!=2*(w+h) || vertices-static_cast<long>(edges.size())+faces!=1 ||
+     static_cast<long>(triangles.size())!=faces) return false;
+  std::ofstream out(dir+"/konde-topology.json");
+  if(!out) return false;
+  out<<"{\"schema_version\":\"1.0\",\"external_id\":\"kongo-math:konde-topology\",\"canon_write\":false,\"ai_calls\":0,\"origin\":["<<x<<','<<y<<"],\"width\":"<<w<<",\"height\":"<<h<<",\"euler_characteristic\":1,\"boundary_edges\":"<<boundary<<",\"vertices\":[";
+  for(long j=y;j<=y+h;++j) for(long i=x;i<=x+w;++i) {
+    if(i!=x || j!=y) out<<',';
+    out<<'['<<i<<','<<j<<']';
+  }
+  out<<"],\"triangles\":[";
+  for(size_t i=0;i<triangles.size();++i) {
+    if(i) out<<',';
+    const auto& t=triangles[i];out<<'['<<t[0]<<','<<t[1]<<','<<t[2]<<']';
+  }
+  out<<"]}\n";out.close();return static_cast<bool>(out);
+}
+
 int main(int argc, char** argv) {
   if (argc < 2) {
     std::cerr << "usage: konde_transform <output-dir>\n";
@@ -162,14 +209,14 @@ int main(int argc, char** argv) {
         args[i]=std::stol(s,&used);
         if(used!=s.size()) return 2;
       }
-      return exportKonde(dir,args[0],args[1],args[2],args[3])?0:1;
+      return exportKonde(dir,args[0],args[1],args[2],args[3]) && exportTopology(dir,args[0],args[1],args[2],args[3])?0:1;
     } catch(const std::exception& e) { std::cerr<<e.what()<<'\n'; return 2; }
   }
   if(argc!=2) return 2;
   const auto k=kondeWindow(0,0,4,4);
   const auto negative=kondeWindow(-1,-1,1,1);
   if(k.size()!=56 || negative.size()!=5 || negative.back().a.x!=-1 || negative.back().a.y!=-1 || negative.back().b.x!=0 || negative.back().b.y!=0) return 1;
-  if(!exportKonde(dir,0,0,4,4)) return 1;
+  if(!exportKonde(dir,0,0,4,4) || !exportTopology(dir,0,0,4,4)) return 1;
   const Fig square = {{0, 0}, {40, 0}, {40, 40}, {0, 40}};
   const long cx = 20;
   const long cy = 20;
