@@ -5,6 +5,7 @@ on:
       - 'backend-java/src/**'
       - 'backend-java/pom.xml'
       - 'backend-java/run-noun-divergence.mjs'
+      - 'backend-java/run-noun-divergence.test.mjs'
       - '.github/workflows/nzeyitu-java-check.yml'
 permissions:
   contents: read
@@ -25,3 +26,5 @@ jobs:
           cache-dependency-path: backend-java/pom.xml
       - run: mvn -B test
       - run: node --check run-noun-divergence.mjs
+
+      - run: node --test run-noun-divergence.test.mjs
