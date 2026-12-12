@@ -27,6 +27,12 @@ class NounClassDivergenceScanTest {
     assertEquals(2, index.path("counts").path("distinct_roots").asInt());
     assertEquals(1, index.path("counts").path("shared_roots").asInt());
     assertEquals("[2,9]", index.path("groups").get(1).path("word_ids").toString());
+    var graph = index.path("graph");
+    assertEquals(5, graph.path("nodes").size());
+    assertEquals(3, graph.path("edges").size());
+    assertEquals(2, graph.path("connected_components").asInt());
+    assertEquals("word:2", graph.path("edges").get(1).path("source").asText());
+    assertEquals("root:nzo", graph.path("edges").get(1).path("target").asText());
     entries.addObject().put("word_id", 2).put("recorded_root", "ana").put("radical", "ana");
     org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
         () -> NounClassDivergenceScan.indexRecordedRoots(export));

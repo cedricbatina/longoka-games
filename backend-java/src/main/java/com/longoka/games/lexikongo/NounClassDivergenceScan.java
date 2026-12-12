@@ -94,17 +94,31 @@ public final class NounClassDivergenceScan {
     }
     ArrayNode rows = index.putArray("groups");
     int shared = 0;
+    var graph = index.putObject("graph");
+    graph.put("type", "bipartite_recorded_root_membership");
+    var nodes = graph.putArray("nodes");
+    var edges = graph.putArray("edges");
     for (var group : groups.entrySet()) {
       ObjectNode row = rows.addObject();
       row.put("radical", group.getKey());
       ArrayNode ids = row.putArray("word_ids");
-      for (int id : group.getValue()) ids.add(id);
+      String rootNode = "root:" + group.getKey();
+      nodes.addObject().put("id", rootNode).put("type", "recorded_root");
+      for (int id : group.getValue()) {
+        ids.add(id);
+        String wordNode = "word:" + id;
+        nodes.addObject().put("id", wordNode).put("type", "word");
+        edges.addObject().put("source", wordNode).put("target", rootNode);
+      }
       if (ids.size() > 1) shared++;
     }
     ObjectNode counts = index.putObject("counts");
     counts.put("indexed", seen.size());
     counts.put("distinct_roots", groups.size());
     counts.put("shared_roots", shared);
+    graph.put("connected_components", groups.size());
+    graph.put("node_count", nodes.size());
+    graph.put("edge_count", edges.size());
     return index;
   }
 
