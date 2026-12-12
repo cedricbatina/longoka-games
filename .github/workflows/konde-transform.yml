@@ -53,6 +53,10 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -pedantic native/konde-metric/automata_test.cpp -o automata_test
           ./automata_test
+      - name: Test fluid and flow primitives
+        run: |
+          g++ -std=c++17 -Wall -Wextra -pedantic native/konde-metric/fluids_test.cpp -o fluids_test
+          ./fluids_test
       - name: Compile and run the existing formal transform
         run: |
           set -euo pipefail
