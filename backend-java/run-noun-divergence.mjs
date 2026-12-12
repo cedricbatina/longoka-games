@@ -47,6 +47,23 @@ function fingerprint() {
   if (head.status !== 0 || status.status !== 0 || status.stdout.trim()) return null
   return { source: hash(input), engine: head.stdout.trim() }
 }
+// All launcher modes share the same target directory and Maven build.
+fs.mkdirSync(path.join(root, 'target'), { recursive: true })
+const lock = path.join(root, 'target/.noun-divergence.lock')
+try {
+  fs.mkdirSync(lock)
+} catch (error) {
+  if (error.code === 'EEXIST') {
+    console.error('BUSY: launcher lock exists; verify no active process before manual removal')
+    process.exit(2)
+  }
+  throw error
+}
+process.on('exit', () => {
+  try { fs.rmdirSync(lock) } catch (error) { console.warn('Lock cleanup:', error.message) }
+})
+// A direct DB index rebuild must invalidate the offline receipt too.
+if (args[0] === '--root-index') fs.rmSync(receipt, { force: true })
 let before = null
 if (offline) {
   before = fingerprint()
