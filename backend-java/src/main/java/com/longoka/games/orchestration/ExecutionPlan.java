@@ -237,13 +237,14 @@ public final class ExecutionPlan {
 
   public Receipt receipt() {
     List<String> order = orderedStepIds();
-    StringBuilder canonical = new StringBuilder();
+    StringBuilder canonical = new StringBuilder("execution-plan.v2:");
     for (String id : order) {
       Step step = steps.get(id);
-      canonical.append(id).append('\n');
-      new TreeSet<>(step.dependsOn()).forEach(dep -> canonical.append("dep=").append(dep).append('\n'));
-      canonical.append("adapter=").append(step.adapter()).append('\n');
-      canonical.append("payload=").append(step.payload()).append('\n');
+      appendField(canonical,id);
+      canonical.append(step.dependsOn().size()).append(':');
+      new TreeSet<>(step.dependsOn()).forEach(dep -> appendField(canonical,dep));
+      appendField(canonical,step.adapter());
+      appendField(canonical,step.payload());
     }
     return new Receipt(sha256(canonical.toString()), order);
   }
@@ -293,6 +294,68 @@ public final class ExecutionPlan {
     if(!Set.of("PLAN_COMPATIBLE","BLOCKED").contains(decision))
       throw new IOException("unknown Prolog decision");
     return new PlanningDecision(sha,decision,result.path("reason").asText());
+  }
+
+
+  /**
+   * Read-only process entry point. Runtime paths are supplied by the trusted
+   * launcher; stdin supplies a plan, never a purported Prolog decision.
+   */
+  public static void main(String[] args) throws Exception {
+    if(args.length!=2) throw new IllegalArgumentException("expected configured SWI and module paths");
+    byte[] input=System.in.readNBytes(65537);
+    if(input.length>65536) throw new IllegalArgumentException("planning input too large");
+    var mapper=new ObjectMapper();
+    mapper.enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+    mapper.enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
+    JsonNode root=mapper.readTree(input);
+    if(root==null || !root.isObject() || root.size()!=7 ||
+       !"creative-java-planning-input.v1".equals(root.path("schema_version").asText()) ||
+       !root.path("steps").isArray() || root.path("steps").size()>256 ||
+       !root.path("contract_sha256").asText().matches("[a-f0-9]{64}"))
+      throw new IllegalArgumentException("invalid planning input");
+    List<Step> steps=new ArrayList<>();
+    for(JsonNode node:root.path("steps")){
+      if(!node.isObject() || node.size()!=4 || !node.path("id").isTextual() ||
+         !node.path("adapter").isTextual() || !node.path("payload").isTextual() ||
+         !node.path("dependsOn").isArray()) throw new IllegalArgumentException("invalid step");
+      steps.add(new Step(node.path("id").textValue(),Set.copyOf(textArray(node.path("dependsOn"))),
+        node.path("adapter").textValue(),node.path("payload").textValue()));
+    }
+    String adapter=requiredText(root,"adapter"), contractSha=requiredText(root,"contract_sha256");
+    // The target payload must bind the exact L6 contract digest.
+    if(steps.stream().filter(s->adapter.equals(s.adapter())).count()!=1 ||
+       steps.stream().noneMatch(s->adapter.equals(s.adapter()) && contractSha.equals(s.payload())))
+      throw new IllegalArgumentException("target payload does not bind contract");
+    var plan=new ExecutionPlan(steps);
+    var stages=textArray(root.path("stages"));
+    String status=requiredText(root,"asset_status"),role=requiredText(root,"asset_role");
+    var decision=plan.checkConstraints(java.nio.file.Path.of(args[0]),java.nio.file.Path.of(args[1]),
+      stages,status,role,adapter);
+    var request=Map.of("schema_version","creative-planning-request.v1","plan_sha256",plan.receipt().planSha256(),
+      "stages",stages,"asset_status",status,"asset_role",role,"adapter",adapter);
+    System.out.println(mapper.writeValueAsString(Map.of("schema_version","creative-java-planning-result.v1",
+      "contract_sha256",contractSha,"evaluated_request",request,"decision",decision,"execution_authorized",false)));
+  }
+
+  private static String requiredText(JsonNode root,String key){
+    if(!root.path(key).isTextual() || root.path(key).textValue().isBlank())
+      throw new IllegalArgumentException("missing "+key);
+    return root.path(key).textValue();
+  }
+
+  private static List<String> textArray(JsonNode node){
+    if(!node.isArray()) throw new IllegalArgumentException("expected array");
+    List<String> values=new ArrayList<>();
+    for(JsonNode item:node){
+      if(!item.isTextual()) throw new IllegalArgumentException("expected string");
+      values.add(item.textValue());
+    }
+    return List.copyOf(values);
+  }
+
+  private static void appendField(StringBuilder out,String value){
+    out.append(value.length()).append(':').append(value);
   }
 
   private static String sha256(String value) {

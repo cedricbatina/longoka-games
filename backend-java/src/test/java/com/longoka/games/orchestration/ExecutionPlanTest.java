@@ -125,4 +125,44 @@ class ExecutionPlanTest {
         stages,"original_created","brand_identity","filmcraft").decision());
   }
 
+
+  @Test void framedFingerprintRejectsLegacyDelimiterCollision(){
+    var a=new ExecutionPlan(List.of(new ExecutionPlan.Step("a",Set.of(),"x","one\nadapter=y\npayload=two")));
+    var b=new ExecutionPlan(List.of(new ExecutionPlan.Step("a",Set.of(),"x\npayload=one\nadapter=y","two")));
+    assertNotEquals(a.receipt().planSha256(),b.receipt().planSha256());
+  }
+
+  @Test void callsRealPlanningProcessWhenConfigured() throws Exception {
+    String swipl=System.getenv("CREATIVE_SWIPL"),module=System.getenv("CREATIVE_PROLOG_MODULE");
+    org.junit.jupiter.api.Assumptions.assumeTrue(swipl!=null && module!=null);
+    var mapper=new com.fasterxml.jackson.databind.ObjectMapper();
+    String digest="c".repeat(64);
+    var input=mapper.createObjectNode();
+    input.put("schema_version","creative-java-planning-input.v1");
+    input.put("contract_sha256",digest);
+    input.put("adapter","filmcraft");
+    input.put("asset_status","canonical");
+    input.put("asset_role","brand_identity");
+    input.putArray("stages").add("native_analysis").add("orchestration").add("constraints").add("craft").add("quality_machine");
+    var target=input.putArray("steps").addObject();
+    target.put("id","craft");target.put("adapter","filmcraft");target.put("payload",digest);
+    target.putArray("dependsOn");
+    var javaExe=java.nio.file.Path.of(System.getProperty("java.home"),"bin",
+        System.getProperty("os.name").startsWith("Windows")?"java.exe":"java").toString();
+    var process=new ProcessBuilder(javaExe,"-cp",System.getProperty("java.class.path"),
+        ExecutionPlan.class.getName(),swipl,module).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+    try{
+      try(var out=process.getOutputStream()){out.write(mapper.writeValueAsBytes(input));}
+      assertTrue(process.waitFor(20,java.util.concurrent.TimeUnit.SECONDS));
+      assertEquals(0,process.exitValue());
+      var result=mapper.readTree(process.getInputStream().readNBytes(16385));
+      assertEquals("creative-java-planning-result.v1",result.path("schema_version").asText());
+      assertEquals(digest,result.path("contract_sha256").asText());
+      assertEquals("PLAN_COMPATIBLE",result.path("decision").path("decision").asText());
+      assertEquals(result.path("evaluated_request").path("plan_sha256").asText(),
+          result.path("decision").path("planSha256").asText());
+      assertFalse(result.path("execution_authorized").asBoolean(true));
+    }finally{if(process.isAlive())process.destroyForcibly();}
+  }
+
 }
