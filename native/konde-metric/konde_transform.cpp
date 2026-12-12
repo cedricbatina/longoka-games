@@ -1,4 +1,5 @@
 #include <array>
+#include "signal.hpp"
 #include <map>
 #include <utility>
 #include <fstream>
@@ -424,7 +425,7 @@ int main(int argc, char** argv) {
   // Formal scalar signal and opposing vector interactions, no physical units.
   const double pi = std::acos(-1.0);
   const auto wave = [=](double amplitude,double phase,double t,double x) {
-    return amplitude * std::sin(2*pi*(t-x)/8 + phase);
+    return kongo_math::Wave{amplitude,1.0/8,phase,x}.at(t);
   };
   const auto near = [](double a,double b){return std::abs(a-b)<1e-10;};
   bool rhythm = true, cancellation = true, propagation = true, amplitude = true;
