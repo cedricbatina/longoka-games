@@ -15,4 +15,20 @@ class NounClassDivergenceScanTest {
     assertNull(NounClassDivergenceScan.structuralRoot("nzo nzo"));
     assertNull(NounClassDivergenceScan.structuralRoot("nzô"));
   }
+  @Test void groupsOnlyEqualRecordedRootsAndRejectsDuplicateIds() {
+    var export = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode();
+    export.put("source", "synthetic-test");
+    var entries = export.putArray("entries");
+    entries.addObject().put("word_id", 9).put("recorded_root", " Nzo ").put("radical", "nzo");
+    entries.addObject().put("word_id", 2).put("recorded_root", "nzo").put("radical", "nzo");
+    entries.addObject().put("word_id", 3).put("recorded_root", "ana").put("radical", "ana");
+    var index = NounClassDivergenceScan.indexRecordedRoots(export);
+    assertEquals(3, index.path("counts").path("indexed").asInt());
+    assertEquals(2, index.path("counts").path("distinct_roots").asInt());
+    assertEquals(1, index.path("counts").path("shared_roots").asInt());
+    assertEquals("[2,9]", index.path("groups").get(1).path("word_ids").toString());
+    entries.addObject().put("word_id", 2).put("recorded_root", "ana").put("radical", "ana");
+    org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+        () -> NounClassDivergenceScan.indexRecordedRoots(export));
+  }
 }
