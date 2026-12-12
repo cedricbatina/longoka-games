@@ -110,12 +110,66 @@ static std::string points(const Fig& fig) {
   return out.str();
 }
 
+
+struct Edge { Pt a,b; };
+static std::vector<Edge> kondeWindow(long x,long y,long w,long h) {
+  if(w<1 || h<1 || w>256 || h>256 || x < -1000000 || x > 1000000 || y < -1000000 || y > 1000000)
+    throw std::domain_error("window outside supported bounds");
+  std::vector<Edge> edges;
+  for(long j=y;j<=y+h;++j)
+    for(long i=x;i<x+w;++i) edges.push_back({{i,j},{i+1,j}});
+  for(long i=x;i<=x+w;++i)
+    for(long j=y;j<y+h;++j) edges.push_back({{i,j},{i,j+1}});
+  for(long j=y;j<y+h;++j)
+    for(long i=x;i<x+w;++i)
+      if((i+j)%2==0) edges.push_back({{i,j},{i+1,j+1}});
+      else edges.push_back({{i,j+1},{i+1,j}});
+  return edges;
+}
+static bool exportKonde(const std::string& dir,long x,long y,long w,long h) {
+  const auto edges=kondeWindow(x,y,w,h);
+  std::ofstream out(dir+"/konde-window.json");
+  std::ofstream svg(dir+"/konde-window.svg");
+  if(!out || !svg) return false;
+  out << "{\"schema_version\":\"1.0\",\"external_id\":\"kongo-math:konde-window\","
+      << "\"canon_write\":false,\"ai_calls\":0,\"coordinate_system\":\"x-right-y-down\","
+      << "\"origin\":["<<x<<','<<y<<"],\"width\":"<<w<<",\"height\":"<<h
+      << ",\"vertices\":"<<(w+1)*(h+1)<<",\"triangles\":"<<2*w*h<<",\"edges\":[";
+  svg << "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\""<<x-0.1<<' '<<y-0.1<<' '<<w+0.2<<' '<<h+0.2<<"\">\n";
+  bool first=true;
+  for(const auto& e:edges) {
+    if(!first) out<<',';
+    first=false;
+    out<<"[["<<e.a.x<<','<<e.a.y<<"],["<<e.b.x<<','<<e.b.y<<"]]";
+    svg<<"<line x1=\""<<e.a.x<<"\" y1=\""<<e.a.y<<"\" x2=\""<<e.b.x<<"\" y2=\""<<e.b.y<<"\" stroke=\"black\" stroke-width=\"0.035\"/>\n";
+  }
+  out<<"]}\n"; svg<<"</svg>\n";
+  out.close();svg.close();
+  return out && svg && edges.size()==static_cast<size_t>(3*w*h+w+h);
+}
+
 int main(int argc, char** argv) {
   if (argc < 2) {
     std::cerr << "usage: konde_transform <output-dir>\n";
     return 2;
   }
   const std::string dir = argv[1];
+  if(argc==7 && std::string(argv[2])=="--konde-window") {
+    try {
+      long args[4];
+      for(int i=0;i<4;++i) {
+        size_t used=0; const std::string s=argv[i+3];
+        args[i]=std::stol(s,&used);
+        if(used!=s.size()) return 2;
+      }
+      return exportKonde(dir,args[0],args[1],args[2],args[3])?0:1;
+    } catch(const std::exception& e) { std::cerr<<e.what()<<'\n'; return 2; }
+  }
+  if(argc!=2) return 2;
+  const auto k=kondeWindow(0,0,4,4);
+  const auto negative=kondeWindow(-1,-1,1,1);
+  if(k.size()!=56 || negative.size()!=5 || negative.back().a.x!=-1 || negative.back().a.y!=-1 || negative.back().b.x!=0 || negative.back().b.y!=0) return 1;
+  if(!exportKonde(dir,0,0,4,4)) return 1;
   const Fig square = {{0, 0}, {40, 0}, {40, 40}, {0, 40}};
   const long cx = 20;
   const long cy = 20;
