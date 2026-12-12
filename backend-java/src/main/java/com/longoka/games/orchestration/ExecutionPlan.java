@@ -21,7 +21,7 @@ import java.util.TreeSet;
 
 /**
  * Deterministic dependency planner for existing Creative Systems adapters.
- * It plans and fingerprints work; it does not execute external tools itself.
+ * Read-only media measurement and constraint checks; no render dispatch.
  */
 public final class ExecutionPlan {
   public record Step(String id, Set<String> dependsOn, String adapter, String payload) {
@@ -246,6 +246,53 @@ public final class ExecutionPlan {
       canonical.append("payload=").append(step.payload()).append('\n');
     }
     return new Receipt(sha256(canonical.toString()), order);
+  }
+
+  public record PlanningDecision(String planSha256, String decision, String reason) {}
+
+  /**
+   * Ask the existing SWI module for a planning decision. Executable and module
+   * are supplied by the trusted host configuration, not by a recipe.
+   */
+  public PlanningDecision checkConstraints(java.nio.file.Path swipl,
+      java.nio.file.Path module, List<String> stages, String assetStatus,
+      String assetRole, String adapter) throws IOException, InterruptedException {
+    if (!java.nio.file.Files.isRegularFile(swipl) ||
+        !java.nio.file.Files.isRegularFile(module))
+      throw new IOException("missing configured Prolog runtime or module");
+    if (stages == null || stages.size() > 7 ||
+        assetStatus == null || assetRole == null || adapter == null)
+      throw new IllegalArgumentException("invalid planning request");
+    if (steps.values().stream().noneMatch(s -> adapter.equals(s.adapter())))
+      throw new IllegalArgumentException("target adapter absent from plan");
+    var mapper = new ObjectMapper();
+    mapper.enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+    mapper.enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
+    String sha = receipt().planSha256();
+    byte[] request = mapper.writeValueAsBytes(Map.of(
+        "schema_version","creative-planning-request.v1",
+        "plan_sha256",sha,"stages",stages,"asset_status",assetStatus,
+        "asset_role",assetRole,"adapter",adapter));
+    if(request.length > 4096) throw new IllegalArgumentException("planning request too large");
+    byte[] response=boundedProcess(List.of(swipl.toAbsolutePath().toString(), "-q",
+        "-s",module.toAbsolutePath().toString(),"-g","planning_decision_cli","-t","halt"),
+        request,16384,10);
+    return parsePlanningDecision(sha, mapper.readTree(response));
+  }
+
+
+  static PlanningDecision parsePlanningDecision(String sha, JsonNode result) throws IOException {
+    if(result==null || !result.isObject() ||
+       !"creative-planning-decision.v1".equals(result.path("schema_version").asText()) ||
+       !sha.equals(result.path("plan_sha256").asText()) ||
+       !result.path("execution_authorized").isBoolean() ||
+       result.path("execution_authorized").booleanValue() ||
+       !result.path("reason").isTextual())
+      throw new IOException("invalid or unbound Prolog decision");
+    String decision=result.path("decision").asText();
+    if(!Set.of("PLAN_COMPATIBLE","BLOCKED").contains(decision))
+      throw new IOException("unknown Prolog decision");
+    return new PlanningDecision(sha,decision,result.path("reason").asText());
   }
 
   private static String sha256(String value) {
