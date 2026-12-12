@@ -2,7 +2,7 @@ name: Kondé formal transform
 on:
   pull_request:
     paths:
-      - 'native/konde-metric/konde_transform.cpp'
+      - 'native/konde-metric/**'
       - '.github/workflows/konde-transform.yml'
   workflow_dispatch:
 permissions:
@@ -13,6 +13,10 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
+      - name: Test construction primitives
+        run: |
+          g++ -std=c++17 -Wall -Wextra -pedantic native/konde-metric/geometry_construction_test.cpp -o geometry_test
+          ./geometry_test
       - name: Compile and run the existing formal transform
         run: |
           set -euo pipefail
