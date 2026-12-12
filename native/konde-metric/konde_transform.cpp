@@ -32,18 +32,21 @@ static bool same(const Fig& a, const Fig& b) {
 
 static Fig polMinus(const Fig& fig) {
   Fig out;
+  out.reserve(fig.size());
   for (const Pt& p : fig) out.push_back({-p.x, -p.y});
   return out;
 }
 
 static Fig mirrorVertical(const Fig& fig, long cx) {
   Fig out;
+  out.reserve(fig.size());
   for (const Pt& p : fig) out.push_back({2 * cx - p.x, p.y});
   return out;
 }
 
 static Fig rotate90(const Fig& fig, long cx, long cy) {
   Fig out;
+  out.reserve(fig.size());
   for (const Pt& p : fig) {
     const long dx = p.x - cx;
     const long dy = p.y - cy;
@@ -54,6 +57,7 @@ static Fig rotate90(const Fig& fig, long cx, long cy) {
 
 static Fig scaleFrom(const Fig& fig, long cx, long cy, long factor) {
   Fig out;
+  out.reserve(fig.size());
   for (const Pt& p : fig) {
     out.push_back({cx + factor * (p.x - cx), cy + factor * (p.y - cy)});
   }
@@ -62,18 +66,21 @@ static Fig scaleFrom(const Fig& fig, long cx, long cy, long factor) {
 
 static Fig moveBy(const Fig& fig, long dx, long dy) {
   Fig out;
+  out.reserve(fig.size());
   for (const Pt& p : fig) out.push_back({p.x + dx, p.y + dy});
   return out;
 }
 
 static Fig reverseOrder(const Fig& fig) {
   Fig out;
+  out.reserve(fig.size());
   for (auto it = fig.rbegin(); it != fig.rend(); ++it) out.push_back(*it);
   return out;
 }
 
 static Fig projectHorizontal(const Fig& fig, long cy) {
   Fig out;
+  out.reserve(fig.size());
   for (const Pt& p : fig) out.push_back({p.x, cy});
   return out;
 }
@@ -119,6 +126,7 @@ static std::vector<Edge> kondeWindow(long x,long y,long w,long h) {
   if(w<1 || h<1 || w>256 || h>256 || x < -1000000 || x > 1000000 || y < -1000000 || y > 1000000)
     throw std::domain_error("window outside supported bounds");
   std::vector<Edge> edges;
+  edges.reserve(static_cast<size_t>(3*w*h+w+h));
   for(long j=y;j<=y+h;++j)
     for(long i=x;i<x+w;++i) edges.push_back({{i,j},{i+1,j}});
   for(long i=x;i<=x+w;++i)
@@ -129,8 +137,7 @@ static std::vector<Edge> kondeWindow(long x,long y,long w,long h) {
       else edges.push_back({{i,j+1},{i+1,j}});
   return edges;
 }
-static bool exportKonde(const std::string& dir,long x,long y,long w,long h) {
-  const auto edges=kondeWindow(x,y,w,h);
+static bool exportKonde(const std::string& dir,long x,long y,long w,long h,const std::vector<Edge>& edges) {
   std::ofstream out(dir+"/konde-window.json");
   std::ofstream svg(dir+"/konde-window.svg");
   if(!out || !svg) return false;
@@ -152,8 +159,7 @@ static bool exportKonde(const std::string& dir,long x,long y,long w,long h) {
 }
 
 
-static bool exportTopology(const std::string& dir,long x,long y,long w,long h) {
-  const auto edges=kondeWindow(x,y,w,h);
+static bool exportTopology(const std::string& dir,long x,long y,long w,long h,const std::vector<Edge>& edges) {
   const long vertices=(w+1)*(h+1), faces=2*w*h;
   const auto id=[=](long i,long j){return (j-y)*(w+1)+(i-x);};
   std::map<std::pair<long,long>,int> incidence;
@@ -163,6 +169,7 @@ static bool exportTopology(const std::string& dir,long x,long y,long w,long h) {
     if(!incidence.emplace(std::make_pair(a,b),0).second) return false;
   }
   std::vector<std::array<long,3>> triangles;
+  triangles.reserve(static_cast<size_t>(faces));
   for(long j=y;j<y+h;++j) for(long i=x;i<x+w;++i) {
     const long a=id(i,j),b=id(i+1,j),c=id(i+1,j+1),d=id(i,j+1);
     if((i+j)%2==0) {triangles.push_back({a,b,c});triangles.push_back({a,c,d});}
@@ -200,6 +207,7 @@ static bool exportExtrusion(const std::string& dir,long x,long y,long w,long h) 
   const long n=(w+1)*(h+1);
   const auto id=[=](long i,long j){return (j-y)*(w+1)+(i-x);};
   std::vector<std::array<long,3>> faces;
+  faces.reserve(static_cast<size_t>(4*(w*h+w+h)));
   for(long j=y;j<y+h;++j) for(long i=x;i<x+w;++i) {
     const long a=id(i,j),b=id(i+1,j),c=id(i+1,j+1),d=id(i,j+1);
     const auto add=[&](long p,long q,long r){
@@ -270,14 +278,15 @@ int main(int argc, char** argv) {
         args[i]=std::stol(s,&used);
         if(used!=s.size()) return 2;
       }
-      return exportKonde(dir,args[0],args[1],args[2],args[3]) && exportTopology(dir,args[0],args[1],args[2],args[3]) && exportExtrusion(dir,args[0],args[1],args[2],args[3])?0:1;
+      const auto edges=kondeWindow(args[0],args[1],args[2],args[3]);
+      return exportKonde(dir,args[0],args[1],args[2],args[3],edges) && exportTopology(dir,args[0],args[1],args[2],args[3],edges) && exportExtrusion(dir,args[0],args[1],args[2],args[3])?0:1;
     } catch(const std::exception& e) { std::cerr<<e.what()<<'\n'; return 2; }
   }
   if(argc!=2) return 2;
   const auto k=kondeWindow(0,0,4,4);
   const auto negative=kondeWindow(-1,-1,1,1);
   if(k.size()!=56 || negative.size()!=5 || negative.back().a.x!=-1 || negative.back().a.y!=-1 || negative.back().b.x!=0 || negative.back().b.y!=0) return 1;
-  if(!exportKonde(dir,0,0,4,4) || !exportTopology(dir,0,0,4,4) || !exportExtrusion(dir,0,0,4,4)) return 1;
+  if(!exportKonde(dir,0,0,4,4,k) || !exportTopology(dir,0,0,4,4,k) || !exportExtrusion(dir,0,0,4,4)) return 1;
   const Fig square = {{0, 0}, {40, 0}, {40, 40}, {0, 40}};
   const long cx = 20;
   const long cy = 20;
