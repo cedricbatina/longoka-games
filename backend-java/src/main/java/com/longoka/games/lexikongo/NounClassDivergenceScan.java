@@ -20,10 +20,12 @@ public final class NounClassDivergenceScan {
   private NounClassDivergenceScan() {}
 
   public static void main(String[] args) throws Exception {
+    boolean rootIndex = args.length > 0 && "--root-index".equals(args[0]);
+    if (rootIndex && args.length != 2) throw new IllegalArgumentException("--root-index <local-json-path>");
     boolean exportRoots = args.length > 0 && "--nzeyitu-export".equals(args[0]);
     if (exportRoots && args.length != 2) throw new IllegalArgumentException("--nzeyitu-export <local-json-path>");
-    Path output = Path.of(exportRoots ? args[1] : args.length > 0 ? args[0] : "target/noun-class-divergence.v1.json");
-    ObjectNode report = exportRoots ? exportRecordedRoots() : scan();
+    Path output = Path.of(exportRoots || rootIndex ? args[1] : args.length > 0 ? args[0] : "target/noun-class-divergence.v1.json");
+    ObjectNode report = rootIndex ? indexRecordedRoots(exportRecordedRoots()) : exportRoots ? exportRecordedRoots() : scan();
     Files.createDirectories(output.getParent() == null ? Path.of(".") : output.getParent());
     new ObjectMapper().writerWithDefaultPrettyPrinter().writeValue(output.toFile(), report);
     System.out.println((exportRoots ? "nzeyitu-input " : "noun-class-divergence ") + report.get("counts") + " -> " + output.toAbsolutePath());
@@ -71,6 +73,39 @@ public final class NounClassDivergenceScan {
     counts.put("missing_root", missing);
     counts.put("unsupported_root", unsupported);
     return report;
+  }
+
+  // Separate derived index: identical recorded roots, not etymological families.
+  static ObjectNode indexRecordedRoots(ObjectNode export) {
+    ObjectNode index = new ObjectMapper().createObjectNode();
+    index.put("schema_version", "1.0");
+    index.put("source", export.path("source").asText());
+    index.put("canon_write", false);
+    index.put("ai_calls", 0);
+    index.put("relation", "same_normalized_recorded_root");
+    java.util.Map<String, java.util.SortedSet<Integer>> groups = new java.util.TreeMap<>();
+    java.util.Set<Integer> seen = new java.util.HashSet<>();
+    for (var entry : export.path("entries")) {
+      String root = structuralRoot(entry.path("recorded_root").asText(null));
+      int id = entry.path("word_id").asInt(-1);
+      if (root == null || !root.equals(entry.path("radical").asText()) || id <= 0 || !seen.add(id))
+        throw new IllegalArgumentException("invalid or duplicate recorded root entry");
+      groups.computeIfAbsent(root, key -> new java.util.TreeSet<>()).add(id);
+    }
+    ArrayNode rows = index.putArray("groups");
+    int shared = 0;
+    for (var group : groups.entrySet()) {
+      ObjectNode row = rows.addObject();
+      row.put("radical", group.getKey());
+      ArrayNode ids = row.putArray("word_ids");
+      for (int id : group.getValue()) ids.add(id);
+      if (ids.size() > 1) shared++;
+    }
+    ObjectNode counts = index.putObject("counts");
+    counts.put("indexed", seen.size());
+    counts.put("distinct_roots", groups.size());
+    counts.put("shared_roots", shared);
+    return index;
   }
 
   static String structuralRoot(String root) {
