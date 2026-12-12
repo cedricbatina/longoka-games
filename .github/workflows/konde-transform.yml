@@ -57,6 +57,10 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -pedantic native/konde-metric/fluids_test.cpp -o fluids_test
           ./fluids_test
+      - name: Test deterministic composition layer
+        run: |
+          g++ -std=c++17 -Wall -Wextra -pedantic native/konde-metric/composition_test.cpp -o composition_test
+          ./composition_test
       - name: Compile and run the existing formal transform
         run: |
           set -euo pipefail
