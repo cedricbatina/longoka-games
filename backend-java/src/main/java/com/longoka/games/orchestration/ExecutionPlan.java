@@ -21,7 +21,7 @@ import java.util.TreeSet;
 
 /**
  * Deterministic dependency planner for existing Creative Systems adapters.
- * It plans and fingerprints work; it does not execute external tools itself.
+ * Plans and fingerprints work; the read-only Prolog bridge never dispatches rendering.
  */
 public final class ExecutionPlan {
   public record Step(String id, Set<String> dependsOn, String adapter, String payload) {
@@ -165,6 +165,73 @@ public final class ExecutionPlan {
       canonical.append("payload=").append(step.payload()).append('\n');
     }
     return new Receipt(sha256(canonical.toString()), order);
+  }
+
+  public record PlanningDecision(String planSha256, String decision, String reason) {}
+
+  /**
+   * Ask the existing SWI module for a planning decision. Executable and module
+   * are supplied by the trusted host configuration, not by a recipe.
+   */
+  public PlanningDecision checkConstraints(java.nio.file.Path swipl,
+      java.nio.file.Path module, List<String> stages, String assetStatus,
+      String assetRole, String adapter) throws IOException, InterruptedException {
+    if (!java.nio.file.Files.isRegularFile(swipl) ||
+        !java.nio.file.Files.isRegularFile(module))
+      throw new IOException("missing configured Prolog runtime or module");
+    if (stages == null || stages.size() > 7 ||
+        assetStatus == null || assetRole == null || adapter == null)
+      throw new IllegalArgumentException("invalid planning request");
+    if (steps.values().stream().noneMatch(s -> adapter.equals(s.adapter())))
+      throw new IllegalArgumentException("target adapter absent from plan");
+    var mapper = new ObjectMapper();
+    mapper.enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+    mapper.enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
+    String sha = receipt().planSha256();
+    byte[] request = mapper.writeValueAsBytes(Map.of(
+        "schema_version","creative-planning-request.v1",
+        "plan_sha256",sha,"stages",stages,"asset_status",assetStatus,
+        "asset_role",assetRole,"adapter",adapter));
+    if(request.length > 4096) throw new IllegalArgumentException("planning request too large");
+    Process proc = new ProcessBuilder(swipl.toAbsolutePath().toString(), "-q",
+        "-s",module.toAbsolutePath().toString(),"-g","planning_decision_cli","-t","halt")
+        .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+    var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+    try {
+      var writer = pool.submit(() -> {
+        try(var stdin = proc.getOutputStream()) { stdin.write(request); stdin.write(10); }
+        return null;
+      });
+      var reader = pool.submit(() -> proc.getInputStream().readNBytes(16385));
+      if(!proc.waitFor(10,java.util.concurrent.TimeUnit.SECONDS))
+        throw new IOException("Prolog decision timeout");
+      if(proc.exitValue()!=0) throw new IOException("Prolog failed: "+proc.exitValue());
+      try {
+        writer.get(1,java.util.concurrent.TimeUnit.SECONDS);
+        byte[] response=reader.get(1,java.util.concurrent.TimeUnit.SECONDS);
+        if(response.length>16384) throw new IOException("Prolog response too large");
+        return parsePlanningDecision(sha, mapper.readTree(response));
+      } catch(java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+        throw new IOException("Prolog exchange failed",e);
+      }
+    } finally {
+      if(proc.isAlive()) proc.destroyForcibly();
+      pool.shutdownNow();
+    }
+  }
+
+  static PlanningDecision parsePlanningDecision(String sha, JsonNode result) throws IOException {
+    if(result==null || !result.isObject() ||
+       !"creative-planning-decision.v1".equals(result.path("schema_version").asText()) ||
+       !sha.equals(result.path("plan_sha256").asText()) ||
+       !result.path("execution_authorized").isBoolean() ||
+       result.path("execution_authorized").booleanValue() ||
+       !result.path("reason").isTextual())
+      throw new IOException("invalid or unbound Prolog decision");
+    String decision=result.path("decision").asText();
+    if(!Set.of("PLAN_COMPATIBLE","BLOCKED").contains(decision))
+      throw new IOException("unknown Prolog decision");
+    return new PlanningDecision(sha,decision,result.path("reason").asText());
   }
 
   private static String sha256(String value) {
