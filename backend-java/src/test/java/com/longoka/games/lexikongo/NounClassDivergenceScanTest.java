@@ -37,4 +37,23 @@ class NounClassDivergenceScanTest {
     org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
         () -> NounClassDivergenceScan.indexRecordedRoots(export));
   }
+  @Test void replaysSnapshotWithoutDatabase(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+    var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+    var snapshot = mapper.createObjectNode();
+    snapshot.put("schema_version", "1.0").put("source", "longoka-games:Lexikongo.words.root").put("canon", false);
+    snapshot.putObject("counts").put("exported", 1);
+    snapshot.putArray("entries").addObject().put("word_id", 2).put("recorded_root", "nzo").put("radical", "nzo");
+    var input = dir.resolve("input.json");
+    var output = dir.resolve("output.json");
+    mapper.writeValue(input.toFile(), snapshot);
+    NounClassDivergenceScan.main(new String[]{"--root-index-from-export", input.toString(), output.toString()});
+    assertEquals(NounClassDivergenceScan.indexRecordedRoots(snapshot), mapper.readTree(output.toFile()));
+    org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+        () -> NounClassDivergenceScan.main(new String[]{"--root-index-from-export", input.toString(), input.toString()}));
+    assertEquals(snapshot, mapper.readTree(input.toFile()));
+    snapshot.put("canon", true);
+    mapper.writeValue(input.toFile(), snapshot);
+    org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+        () -> NounClassDivergenceScan.main(new String[]{"--root-index-from-export", input.toString(), output.toString()}));
+  }
 }
