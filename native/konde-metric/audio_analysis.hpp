@@ -1,6 +1,8 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <complex>
+#include <limits>
 #include <cstddef>
 #include <stdexcept>
 #include <vector>
@@ -80,36 +82,103 @@ struct SpectralSummary {
   double dominant_magnitude = 0;
 };
 
-inline SpectralSummary spectral_summary(
-    const std::vector<double>& samples,double sample_rate) {
-  require_audio(samples);
-  if(samples.size()>4096||!std::isfinite(sample_rate)||sample_rate<=0)
-    throw std::domain_error("invalid spectral analysis parameters");
-
-  const std::size_t n=samples.size();
-  const std::size_t bins=n/2+1;
-  double weighted=0;
-  double magnitude_sum=0;
-  SpectralSummary out;
+// Iterative radix-2 FFT. Bluestein preserves the original DFT bins for
+// arbitrary lengths, rather than silently changing the frequency grid.
+namespace audio_detail {
+using Complex = std::complex<double>;
+inline void radix2(std::vector<Complex>& a, bool inverse=false) {
+  const std::size_t n=a.size();
+  for(std::size_t i=1,j=0;i<n;++i){
+    std::size_t bit=n>>1;
+    for(;j&bit;bit>>=1)j^=bit;
+    j^=bit;
+    if(i<j)std::swap(a[i],a[j]);
+  }
   const double pi=std::acos(-1.0);
-
-  for(std::size_t k=0;k<bins;++k){
-    double re=0,im=0;
-    for(std::size_t t=0;t<n;++t){
-      const double phase=-2*pi*static_cast<double>(k*t)/static_cast<double>(n);
-      re+=samples[t]*std::cos(phase);
-      im+=samples[t]*std::sin(phase);
-    }
-    const double mag=std::hypot(re,im);
-    const double hz=static_cast<double>(k)*sample_rate/static_cast<double>(n);
-    magnitude_sum+=mag;
-    weighted+=hz*mag;
-    if(mag>out.dominant_magnitude){
-      out.dominant_magnitude=mag;
-      out.dominant_hz=hz;
+  for(std::size_t len=2;len<=n;len*=2){
+    const double angle=(inverse?2:-2)*pi/static_cast<double>(len);
+    const Complex root(std::cos(angle),std::sin(angle));
+    for(std::size_t i=0;i<n;i+=len){
+      Complex w(1,0);
+      for(std::size_t j=0;j<len/2;++j){
+        const Complex u=a[i+j],v=a[i+j+len/2]*w;
+        a[i+j]=u+v;a[i+j+len/2]=u-v;w*=root;
+      }
     }
   }
-  out.centroid_hz=magnitude_sum>0?weighted/magnitude_sum:0;
+  if(inverse)for(auto& x:a)x/=static_cast<double>(n);
+}
+}
+
+inline std::vector<std::complex<double>> audio_fft(const std::vector<double>& samples) {
+  require_audio(samples);
+  const std::size_t n=samples.size();
+  // Bound convolution workspace to 2 x 131072 complex doubles (~4 MiB).
+  if(n>65536)throw std::domain_error("FFT frame exceeds 65536 samples");
+  double scale=0;
+  for(double x:samples)scale=std::max(scale,std::abs(x));
+  if(scale>std::numeric_limits<double>::max()/static_cast<double>(n))
+    throw std::domain_error("FFT amplitude overflow");
+  using audio_detail::Complex;
+  std::vector<Complex> a;
+  if((n&(n-1))==0){
+    a.assign(samples.begin(),samples.end());
+    audio_detail::radix2(a);
+  }else{
+    std::size_t m=1;
+    while(m<2*n-1)m*=2;
+    a.resize(m);
+    std::vector<Complex> b(m);
+    const double pi=std::acos(-1.0);
+    for(std::size_t i=0;i<n;++i){
+      // Reduce the phase modulo 2N before conversion to double.
+      const auto ii=static_cast<unsigned long long>(i)*i;
+      const double phase=pi*static_cast<double>(ii%(2*n))/static_cast<double>(n);
+      const Complex chirp(std::cos(phase),std::sin(phase));
+      a[i]=samples[i]*std::conj(chirp);
+      b[i]=chirp;
+      if(i)b[m-i]=chirp;
+    }
+    audio_detail::radix2(a);
+    audio_detail::radix2(b);
+    for(std::size_t i=0;i<m;++i)a[i]*=b[i];
+    audio_detail::radix2(a,true);
+    a.resize(n);
+    for(std::size_t i=0;i<n;++i){
+      const auto ii=static_cast<unsigned long long>(i)*i;
+      const double phase=-pi*static_cast<double>(ii%(2*n))/static_cast<double>(n);
+      a[i]*=Complex(std::cos(phase),std::sin(phase));
+    }
+  }
+  for(const auto& x:a)if(!std::isfinite(x.real())||!std::isfinite(x.imag()))
+    throw std::domain_error("non-finite FFT output");
+  return a;
+}
+
+inline SpectralSummary spectral_summary(
+    const std::vector<double>& samples,double sample_rate) {
+  if(!std::isfinite(sample_rate)||sample_rate<=0)
+    throw std::domain_error("invalid spectral analysis parameters");
+  const auto spectrum=audio_fft(samples);
+  const std::size_t n=spectrum.size(),bins=n/2+1;
+  SpectralSummary out;
+  for(std::size_t k=0;k<bins;++k){
+    const double mag=std::abs(spectrum[k]);
+    if(mag>out.dominant_magnitude){
+      out.dominant_magnitude=mag;
+      out.dominant_hz=(static_cast<double>(k)/n)*sample_rate;
+    }
+  }
+  // Normalize weights before summation to avoid amplitude overflow.
+  double weighted=0,total=0;
+  if(out.dominant_magnitude>0){
+    for(std::size_t k=0;k<bins;++k){
+      const double weight=std::abs(spectrum[k])/out.dominant_magnitude;
+      weighted+=weight*(static_cast<double>(k)/n);
+      total+=weight;
+    }
+    out.centroid_hz=(weighted/total)*sample_rate;
+  }
   return out;
 }
 
