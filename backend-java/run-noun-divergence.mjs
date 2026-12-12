@@ -22,9 +22,10 @@ env.LEX_DB_USER = env.NUXT_MYSQL_USER || env.DB_USER || env.LEX_DB_USER
 env.LEX_DB_PASS = env.NUXT_MYSQL_PASSWORD ?? env.DB_PASSWORD ?? env.LEX_DB_PASS ?? ''
 
 const args = process.argv.slice(2)
-if (args.length && (args.length !== 1 || args[0] !== '--nzeyitu-export')) throw new Error('Usage: node run-noun-divergence.mjs [--nzeyitu-export]')
+if (args.length && (args.length !== 1 || !['--nzeyitu-export', '--root-index'].includes(args[0]))) throw new Error('Usage: node run-noun-divergence.mjs [--nzeyitu-export|--root-index]')
 const mavenArgs = ['-o', '-q', 'compile', 'exec:java', '-Dexec.mainClass=com.longoka.games.lexikongo.NounClassDivergenceScan']
-if (args.length) mavenArgs.push('-Dexec.args="--nzeyitu-export target/nzeyitu-input.json"')
+if (args[0] === '--nzeyitu-export') mavenArgs.push('-Dexec.args="--nzeyitu-export target/nzeyitu-input.json"')
+if (args[0] === '--root-index') mavenArgs.push('-Dexec.args="--root-index target/recorded-root-index.json"')
 const child = spawn(
   'mvn',
   mavenArgs,
