@@ -1,0 +1,34 @@
+name: Kondé formal transform
+on:
+  pull_request:
+    paths:
+      - 'native/konde-metric/konde_transform.cpp'
+      - '.github/workflows/konde-transform.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  transform:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run the existing formal transform
+        run: |
+          set -euo pipefail
+          g++ -O2 -std=c++17 native/konde-metric/konde_transform.cpp -o konde_transform
+          mkdir -p out
+          ./konde_transform out
+          python3 - <<'PY'
+          import json
+          dyn = json.load(open("out/dyadic-dynamics.json"))
+          sig = json.load(open("out/dyadic-signals.json"))
+          assert dyn["ai_calls"] == 0 and dyn["canon_write"] is False
+          assert dyn["invariants"]["center_preserved_and_exact_return"] is True
+          assert all(sig["checks"].values())
+          print(json.dumps({
+            "positions": [s["position"] for s in dyn["states"]],
+            "composition_checks": dyn["composition_checks"],
+            "signal_checks": sig["checks"],
+          }))
+          PY
