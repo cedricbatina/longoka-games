@@ -37,6 +37,10 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -pedantic native/konde-metric/vector2_test.cpp -o vector2_test
           ./vector2_test
+      - name: Test transport and diffusion primitives
+        run: |
+          g++ -std=c++17 -Wall -Wextra -pedantic native/konde-metric/transport_test.cpp -o transport_test
+          ./transport_test
       - name: Compile and run the existing formal transform
         run: |
           set -euo pipefail
