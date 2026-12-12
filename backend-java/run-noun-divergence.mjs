@@ -39,7 +39,17 @@ const root = path.dirname(fileURLToPath(import.meta.url))
 const input = path.join(root, 'target/nzeyitu-input.json')
 const output = path.join(root, 'target/recorded-root-index.json')
 const receipt = output + '.cache.json'
-const hash = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+const hash = file => {
+  const digest = createHash('sha256')
+  const fd = fs.openSync(file, 'r')
+  try {
+    const buffer = Buffer.allocUnsafe(65536)
+    let count
+    while ((count = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0)
+      digest.update(buffer.subarray(0, count))
+    return digest.digest('hex')
+  } finally { fs.closeSync(fd) }
+}
 function fingerprint() {
   const git = args => spawnSync('git', args, { cwd: root, encoding: 'utf8' })
   const head = git(['rev-parse', 'HEAD'])
