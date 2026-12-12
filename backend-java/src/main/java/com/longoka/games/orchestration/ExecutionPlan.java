@@ -124,6 +124,71 @@ public final class ExecutionPlan {
     bounded(m,key,min,max);
   }
 
+  /**
+   * Decode one bounded window of an existing local audio file and measure it
+   * with the existing native CLI. Offsets are measured in seconds from media start.
+   * No renderer, no network input, no output media. Caller controls scheduling.
+   */
+  public static Step measureAudioWindow(String id, Set<String> dependencies,
+      java.nio.file.Path ffmpeg, java.nio.file.Path nativeCli, java.nio.file.Path source,
+      double offsetSeconds, int sampleCount) throws IOException, InterruptedException {
+    for(var file:List.of(ffmpeg,nativeCli,source))
+      if(!java.nio.file.Files.isRegularFile(file)) throw new IOException("missing configured local file");
+    if(!Double.isFinite(offsetSeconds)||offsetSeconds<0||sampleCount<1||sampleCount>65536)
+      throw new IllegalArgumentException("invalid audio window");
+    final int rate=48000;
+    // A small fixed-duration decode bounds memory even for very long inputs.
+    String duration=String.format(java.util.Locale.ROOT,"%.9f",(double)sampleCount/rate);
+    byte[] pcm=boundedProcess(List.of(ffmpeg.toAbsolutePath().toString(),"-nostdin","-hide_banner",
+        "-loglevel","error","-threads","1","-protocol_whitelist","file,pipe",
+        "-ss",Double.toString(offsetSeconds),"-i",source.toAbsolutePath().toString(),
+        "-map","0:a:0","-vn","-sn","-dn","-t",duration,"-ac","1","-ar",Integer.toString(rate),
+        "-c:a","pcm_f32le","-f","f32le","pipe:1"),new byte[0],sampleCount*4+4096,30);
+    if(pcm.length==0||pcm.length%4!=0)throw new IOException("empty or incomplete PCM window");
+    int n=Math.min(sampleCount,pcm.length/4);
+    var buf=java.nio.ByteBuffer.wrap(pcm).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+    StringBuilder in=new StringBuilder(n*16+32).append(rate).append(' ').append(n);
+    for(int i=0;i<n;++i){
+      float x=buf.getFloat();
+      if(!Float.isFinite(x)||x<-1||x>1)throw new IOException("decoded sample outside normalized range");
+      in.append(' ').append(Float.toString(x));
+    }
+    byte[] json=boundedProcess(List.of(nativeCli.toAbsolutePath().toString(),"audio-spectrum"),
+        in.toString().getBytes(StandardCharsets.UTF_8),65536,15);
+    Step measured=nativeMeasurement(id,dependencies,new String(json,StandardCharsets.UTF_8));
+    // Bind window provenance without treating the decoded mono peak as original multichannel peak.
+    var mapper=new ObjectMapper();
+    var payload=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree(measured.payload());
+    payload.put("offset_seconds",offsetSeconds);
+    payload.put("channel_mode","mono_downmix");
+    return new Step(id,dependencies,measured.adapter(),mapper.writeValueAsString(payload));
+  }
+
+  private static byte[] boundedProcess(List<String> args, byte[] input, int limit, int seconds)
+      throws IOException, InterruptedException {
+    Process proc=new ProcessBuilder(args).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+    var workers=java.util.concurrent.Executors.newFixedThreadPool(2);
+    try {
+      var writer=workers.submit(()->{try(var out=proc.getOutputStream()){out.write(input);}return null;});
+      var reader=workers.submit(()->{try(var in=proc.getInputStream()){
+        byte[] result=in.readNBytes(limit+1);
+        if(result.length>limit){proc.destroyForcibly();throw new IOException("process output limit");}
+        return result;
+      }});
+      if(!proc.waitFor(seconds,java.util.concurrent.TimeUnit.SECONDS))throw new IOException("media process timeout");
+      if(proc.exitValue()!=0)throw new IOException("media process failed: "+proc.exitValue());
+      try{
+        writer.get(1,java.util.concurrent.TimeUnit.SECONDS);
+        return reader.get(1,java.util.concurrent.TimeUnit.SECONDS);
+      }catch(java.util.concurrent.ExecutionException|java.util.concurrent.TimeoutException e){
+        throw new IOException("media exchange failed",e);
+      }
+    }finally{
+      if(proc.isAlive())proc.destroyForcibly();
+      workers.shutdownNow();
+    }
+  }
+
   public Map<String, Step> steps() {
     return steps;
   }
