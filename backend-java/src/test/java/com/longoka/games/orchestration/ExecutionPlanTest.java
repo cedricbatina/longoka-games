@@ -94,4 +94,35 @@ class ExecutionPlanTest {
     } finally {java.nio.file.Files.deleteIfExists(file);}
   }
 
+  @Test void rejectsUnboundOrAuthorizingPrologResponse() throws Exception {
+    var mapper=new com.fasterxml.jackson.databind.ObjectMapper();
+    String sha=sample().receipt().planSha256();
+    var response=mapper.createObjectNode();
+    response.put("schema_version","creative-planning-decision.v1");
+    response.put("plan_sha256",sha);
+    response.put("decision","PLAN_COMPATIBLE");
+    response.put("reason","constraints_satisfied");
+    response.put("execution_authorized",false);
+    assertEquals("PLAN_COMPATIBLE",ExecutionPlan.parsePlanningDecision(sha,response).decision());
+    response.put("execution_authorized",true);
+    assertThrows(java.io.IOException.class,()->ExecutionPlan.parsePlanningDecision(sha,response));
+    response.put("execution_authorized",false);
+    response.put("plan_sha256","other");
+    assertThrows(java.io.IOException.class,()->ExecutionPlan.parsePlanningDecision(sha,response));
+  }
+
+  @Test void callsRealPrologWhenConfigured() throws Exception {
+    String executable=System.getenv("CREATIVE_SWIPL");
+    String module=System.getenv("CREATIVE_PROLOG_MODULE");
+    org.junit.jupiter.api.Assumptions.assumeTrue(executable!=null && module!=null);
+    var plan=sample();
+    var stages=List.of("native_analysis","orchestration","constraints","craft","quality_machine");
+    var result=plan.checkConstraints(java.nio.file.Path.of(executable),java.nio.file.Path.of(module),
+        stages,"canonical","brand_identity","filmcraft");
+    assertEquals("PLAN_COMPATIBLE",result.decision());
+    assertEquals(plan.receipt().planSha256(),result.planSha256());
+    assertEquals("BLOCKED",plan.checkConstraints(java.nio.file.Path.of(executable),java.nio.file.Path.of(module),
+        stages,"original_created","brand_identity","filmcraft").decision());
+  }
+
 }

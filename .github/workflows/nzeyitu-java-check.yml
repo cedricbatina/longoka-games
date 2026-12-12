@@ -24,6 +24,10 @@ jobs:
           java-version: '17'
           cache: maven
           cache-dependency-path: backend-java/pom.xml
+      # The canonical Prolog module is in Premium. Games cannot read that
+      # repository with its default token. Real SWI integration is mandatory
+      # before merge, with evidence for this exact Games HEAD from Premium's
+      # existing Konde metric workflow (the proven checkout direction).
       - name: Prepare existing native media CLI and FFmpeg
         run: |
           sudo apt-get update
