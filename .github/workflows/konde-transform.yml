@@ -25,6 +25,10 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -pedantic native/konde-metric/fields_test.cpp -o fields_test
           ./fields_test
+      - name: Test signal superposition and sampling
+        run: |
+          g++ -std=c++17 -Wall -Wextra -pedantic native/konde-metric/signal_test.cpp -o signal_test
+          ./signal_test
       - name: Compile and run the existing formal transform
         run: |
           set -euo pipefail
