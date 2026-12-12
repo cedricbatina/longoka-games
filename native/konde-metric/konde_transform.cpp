@@ -1,4 +1,6 @@
 #include <fstream>
+#include <functional>
+#include <stdexcept>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -72,6 +74,20 @@ static Fig projectHorizontal(const Fig& fig, long cy) {
   return out;
 }
 
+using Transform = std::function<Fig(const Fig&)>;
+static Fig compose(Fig state, const std::vector<Transform>& operations) {
+  for (const auto& operation : operations) state = operation(state);
+  return state;
+}
+static Fig contractHalf(Fig state, long cx, long cy) {
+  for (Pt& p : state) {
+    if ((p.x-cx)%2 || (p.y-cy)%2)
+      throw std::domain_error("non-integral dyadic contraction");
+    p.x=cx+(p.x-cx)/2; p.y=cy+(p.y-cy)/2;
+  }
+  return state;
+}
+
 static long centroidX(const Fig& fig) {
   long sum = 0;
   for (const Pt& p : fig) sum += p.x;
@@ -108,11 +124,7 @@ int main(int argc, char** argv) {
   for (int i = 0; i < 4; i++) turned = rotate90(turned, cx, cy);
   const bool rotationFour = same(turned, square);
   const Fig expanded = scaleFrom(square, cx, cy, 2);
-  Fig retracted = expanded;
-  for (Pt& p : retracted) {
-    p.x = cx + (p.x - cx) / 2;
-    p.y = cy + (p.y - cy) / 2;
-  }
+  const Fig retracted = contractHalf(expanded,cx,cy);
   const bool scaleInverse = same(retracted, square);
   const bool moveRoundTrip = same(moveBy(moveBy(square, 10, -5), -10, 5), square);
   const bool reverseTwice = same(reverseOrder(reverseOrder(square)), square);
@@ -160,7 +172,21 @@ int main(int argc, char** argv) {
   dyadic << "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-150 -150 340 340\">\n";
   Fig state = square;
   Pt previous = state.front(), velocity = {0,0};
-  bool valid = true;
+  const Transform expand = [=](const Fig& f){return scaleFrom(f,cx,cy,2);};
+  const Transform contract = [=](const Fig& f){return contractHalf(f,cx,cy);};
+  const Transform rotate = [=](const Fig& f){return rotate90(f,cx,cy);};
+  const Transform retain = [](const Fig& f){return f;};
+  const Transform move = [](const Fig& f){return moveBy(f,10,0);};
+  const std::vector<Transform> cycle = {expand,expand,expand,retain,contract,contract,contract};
+  const bool cycleReturn = same(compose(square,cycle),square);
+  const bool orderMatters = !same(compose(square,{rotate,move}),compose(square,{move,rotate}));
+  const Fig spiral = compose(square,{rotate,expand,rotate,expand});
+  const bool spiralExpected = same(spiral,{{100,100},{-60,100},{-60,-60},{100,-60}});
+  bool rejectsFraction = false;
+  try { contractHalf({{cx+1,cy}},cx,cy); }
+  catch (const std::domain_error&) { rejectsFraction = true; }
+  bool valid = cycleReturn && orderMatters && spiralExpected && rejectsFraction;
+  const long expectedX[] = {0,-20,-60,-140,-140,-60,-20,0};
   for (int step = 0; step <= 7; ++step) {
     const Pt position = state.front();
     const Pt nextVelocity = {position.x - previous.x, position.y - previous.y};
@@ -173,7 +199,7 @@ int main(int argc, char** argv) {
     if (step < 2) dynamics << "null";
     else dynamics << '[' << nextVelocity.x-velocity.x << ',' << nextVelocity.y-velocity.y << ']';
     dynamics << '}';
-    valid = valid && centroidX(state)==cx && centroidY(state)==cy;
+    valid = valid && centroidX(state)==cx && centroidY(state)==cy && position.x==expectedX[step] && position.y==expectedX[step];
     if (step <= 3) {
       Fig closed = state;
       closed.push_back(state.front());
@@ -182,16 +208,14 @@ int main(int argc, char** argv) {
     }
     previous = position;
     velocity = nextVelocity;
-    if (step < 3) state = scaleFrom(state,cx,cy,2);
-    else if (step >= 4 && step < 7) {
-      for (Pt& p : state) {
-        valid = valid && (p.x-cx)%2==0 && (p.y-cy)%2==0;
-        p.x=cx+(p.x-cx)/2; p.y=cy+(p.y-cy)/2;
-      }
-    }
+    if (step < 7) state = cycle[step](state);
   }
   valid = valid && same(state,square);
-  dynamics << "],\"invariants\":{\"center_preserved_and_exact_return\":"
+  dynamics << "],\"composition_checks\":{\"cycle_return\":" << (cycleReturn?"true":"false")
+           << ",\"order_matters\":" << (orderMatters?"true":"false")
+           << ",\"spiral_expected\":" << (spiralExpected?"true":"false")
+           << ",\"rejects_fraction\":" << (rejectsFraction?"true":"false")
+           << "},\"invariants\":{\"center_preserved_and_exact_return\":"
            << (valid ? "true" : "false") << "}}\n";
   dyadic << "</svg>\n";
   dynamics.close(); dyadic.close();
