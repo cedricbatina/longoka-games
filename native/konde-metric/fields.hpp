@@ -1,14 +1,8 @@
 #pragma once
+#include "vector2.hpp"
 #include <cmath>
 #include <stdexcept>
 namespace kongo_math {
-
-struct Vec2 { double x,y; };
-inline Vec2 operator+(Vec2 a,Vec2 b){return {a.x+b.x,a.y+b.y};}
-inline Vec2 operator-(Vec2 a,Vec2 b){return {a.x-b.x,a.y-b.y};}
-inline Vec2 operator*(Vec2 a,double s){return {a.x*s,a.y*s};}
-inline double dot(Vec2 a,Vec2 b){return a.x*b.x+a.y*b.y;}
-inline double norm(Vec2 a){return std::hypot(a.x,a.y);}
 
 struct Body2D {
   Vec2 position;
