@@ -20,6 +20,26 @@ public final class NounClassDivergenceScan {
   private NounClassDivergenceScan() {}
 
   public static void main(String[] args) throws Exception {
+    if (args.length > 0 && "--root-index-from-export".equals(args[0])) {
+      if (args.length != 3) throw new IllegalArgumentException("--root-index-from-export <input-json> <output-json>");
+      Path input = Path.of(args[1]), output = Path.of(args[2]);
+      if (input.toRealPath().equals(output.toAbsolutePath().normalize()) ||
+          (Files.exists(output) && Files.isSameFile(input, output)))
+        throw new IllegalArgumentException("input and output must differ");
+      ObjectMapper mapper = new ObjectMapper();
+      var raw = mapper.readTree(input.toFile());
+      if (!(raw instanceof ObjectNode snapshot) ||
+          !"1.0".equals(snapshot.path("schema_version").asText()) ||
+          !"longoka-games:Lexikongo.words.root".equals(snapshot.path("source").asText()) ||
+          !snapshot.path("canon").isBoolean() || snapshot.path("canon").asBoolean() ||
+          !snapshot.path("entries").isArray() ||
+          snapshot.path("counts").path("exported").asInt(-1) != snapshot.path("entries").size())
+        throw new IllegalArgumentException("invalid recorded-root snapshot");
+      ObjectNode index = indexRecordedRoots(snapshot);
+      Files.createDirectories(output.toAbsolutePath().getParent());
+      mapper.writerWithDefaultPrettyPrinter().writeValue(output.toFile(), index);
+      return;
+    }
     boolean rootIndex = args.length > 0 && "--root-index".equals(args[0]);
     if (rootIndex && args.length != 2) throw new IllegalArgumentException("--root-index <local-json-path>");
     boolean exportRoots = args.length > 0 && "--nzeyitu-export".equals(args[0]);
