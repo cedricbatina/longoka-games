@@ -150,6 +150,54 @@ int main(int argc, char** argv) {
       << "  <polyline points=\"" << points(square) << "\" fill=\"none\" stroke=\"#48615a\"/>\n"
       << "  <polyline points=\"" << points(composed) << "\" fill=\"none\" stroke=\"#17322b\"/>\n"
       << "</svg>\n";
+
+  // Additive formal dynamics; historical receipt remains unchanged.
+  std::ofstream dynamics(dir + "/dyadic-dynamics.json");
+  std::ofstream dyadic(dir + "/dyadic-composition.svg");
+  if (!dynamics || !dyadic) return 2;
+  dynamics << "{\"schema_version\":\"1.0\",\"canon_write\":false,\"ai_calls\":0,"
+           << "\"knowledge_status\":\"formal-primitive\",\"ratio\":2,\"dt\":1,\"states\":[";
+  dyadic << "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-150 -150 340 340\">\n";
+  Fig state = square;
+  Pt previous = state.front(), velocity = {0,0};
+  bool valid = true;
+  for (int step = 0; step <= 7; ++step) {
+    const Pt position = state.front();
+    const Pt nextVelocity = {position.x - previous.x, position.y - previous.y};
+    if (step) dynamics << ',';
+    dynamics << "{\"step\":" << step << ",\"points\":\"" << points(state)
+             << "\",\"position\":[" << position.x << ',' << position.y << "],\"velocity\":";
+    if (step == 0) dynamics << "null";
+    else dynamics << '[' << nextVelocity.x << ',' << nextVelocity.y << ']';
+    dynamics << ",\"acceleration\":";
+    if (step < 2) dynamics << "null";
+    else dynamics << '[' << nextVelocity.x-velocity.x << ',' << nextVelocity.y-velocity.y << ']';
+    dynamics << '}';
+    valid = valid && centroidX(state)==cx && centroidY(state)==cy;
+    if (step <= 3) {
+      Fig closed = state;
+      closed.push_back(state.front());
+      dyadic << "<polyline points=\"" << points(closed)
+             << "\" fill=\"none\" stroke=\"#17322b\"/>\n";
+    }
+    previous = position;
+    velocity = nextVelocity;
+    if (step < 3) state = scaleFrom(state,cx,cy,2);
+    else if (step >= 4 && step < 7) {
+      for (Pt& p : state) {
+        valid = valid && (p.x-cx)%2==0 && (p.y-cy)%2==0;
+        p.x=cx+(p.x-cx)/2; p.y=cy+(p.y-cy)/2;
+      }
+    }
+  }
+  valid = valid && same(state,square);
+  dynamics << "],\"invariants\":{\"center_preserved_and_exact_return\":"
+           << (valid ? "true" : "false") << "}}\n";
+  dyadic << "</svg>\n";
+  dynamics.close(); dyadic.close();
+  if (!dynamics || !dyadic) return 2;
+  if (!valid) return 1;
+
   if (!polarityTwice || !mirrorTwice || !rotationFour || !scaleInverse || !moveRoundTrip
       || !reverseTwice || !projectionLosesY || !equilibrium) {
     return 1;
