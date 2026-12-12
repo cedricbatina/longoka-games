@@ -8,6 +8,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 // Primitives formelles sur un carré synthétique.
@@ -264,6 +265,31 @@ static bool exportExtrusion(const std::string& dir,long x,long y,long w,long h) 
   out.close();return static_cast<bool>(out);
 }
 
+// Three independent products, three filesets. Small windows stay on one thread.
+// At 64 by 64 cells and above, at most three workers run. The fourth core stays free.
+static bool exportProducts(const std::string& dir,long x,long y,long w,long h,const std::vector<Edge>& edges) {
+  const auto geometry=[&]{return exportKonde(dir,x,y,w,h,edges);};
+  const auto topology=[&]{return exportTopology(dir,x,y,w,h,edges);};
+  const auto extrusion=[&]{return exportExtrusion(dir,x,y,w,h);};
+#if !defined(KONDE_EXPORTS_SEQUENTIAL)
+  if(static_cast<long long>(w)*h>=4096) {
+    int geometryOk=0,topologyOk=0,extrusionOk=0;
+    std::thread tasks[3];
+    try {
+      tasks[0]=std::thread([&]{try{geometryOk=geometry()?1:0;}catch(...){geometryOk=0;}});
+      tasks[1]=std::thread([&]{try{topologyOk=topology()?1:0;}catch(...){topologyOk=0;}});
+      tasks[2]=std::thread([&]{try{extrusionOk=extrusion()?1:0;}catch(...){extrusionOk=0;}});
+    } catch(...) {
+      for(auto& task:tasks) if(task.joinable()) task.join();
+      return false;
+    }
+    for(auto& task:tasks) task.join();
+    return geometryOk && topologyOk && extrusionOk;
+  }
+#endif
+  return geometry() && topology() && extrusion();
+}
+
 int main(int argc, char** argv) {
   if (argc < 2) {
     std::cerr << "usage: konde_transform <output-dir>\n";
@@ -279,14 +305,14 @@ int main(int argc, char** argv) {
         if(used!=s.size()) return 2;
       }
       const auto edges=kondeWindow(args[0],args[1],args[2],args[3]);
-      return exportKonde(dir,args[0],args[1],args[2],args[3],edges) && exportTopology(dir,args[0],args[1],args[2],args[3],edges) && exportExtrusion(dir,args[0],args[1],args[2],args[3])?0:1;
+      return exportProducts(dir,args[0],args[1],args[2],args[3],edges)?0:1;
     } catch(const std::exception& e) { std::cerr<<e.what()<<'\n'; return 2; }
   }
   if(argc!=2) return 2;
   const auto k=kondeWindow(0,0,4,4);
   const auto negative=kondeWindow(-1,-1,1,1);
   if(k.size()!=56 || negative.size()!=5 || negative.back().a.x!=-1 || negative.back().a.y!=-1 || negative.back().b.x!=0 || negative.back().b.y!=0) return 1;
-  if(!exportKonde(dir,0,0,4,4,k) || !exportTopology(dir,0,0,4,4,k) || !exportExtrusion(dir,0,0,4,4)) return 1;
+  if(!exportProducts(dir,0,0,4,4,k)) return 1;
   const Fig square = {{0, 0}, {40, 0}, {40, 40}, {0, 40}};
   const long cx = 20;
   const long cy = 20;

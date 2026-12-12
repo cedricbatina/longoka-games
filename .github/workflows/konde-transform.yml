@@ -16,8 +16,9 @@ jobs:
       - name: Compile and run the existing formal transform
         run: |
           set -euo pipefail
-          g++ -O2 -std=c++17 native/konde-metric/konde_transform.cpp -o konde_transform
-          mkdir -p out
+          g++ -O2 -std=c++17 -pthread native/konde-metric/konde_transform.cpp -o konde_transform
+          g++ -O2 -std=c++17 -pthread -DKONDE_EXPORTS_SEQUENTIAL native/konde-metric/konde_transform.cpp -o konde_sequential
+          mkdir -p out out-par out-seq
           ./konde_transform out
           python3 - <<'PY'
           import json
@@ -30,5 +31,44 @@ jobs:
             "positions": [s["position"] for s in dyn["states"]],
             "composition_checks": dyn["composition_checks"],
             "signal_checks": sig["checks"],
+          }))
+          PY
+          python3 - <<'PY'
+          import hashlib, json, subprocess, time
+          names = [
+            "konde-window.json", "konde-window.svg", "konde-topology.json",
+            "konde-metrics.json", "konde-extrusion.obj",
+          ]
+          def run(binary, dest):
+            started = time.perf_counter()
+            subprocess.check_call([binary, dest, "--konde-window", "0", "0", "128", "128"])
+            return round(time.perf_counter() - started, 3)
+          parallel_s = run("./konde_transform", "out-par")
+          sequential_s = run("./konde_sequential", "out-seq")
+          hashes = {}
+          for name in names:
+            def digest(path):
+              h = hashlib.sha256()
+              with open(path, "rb") as handle:
+                for chunk in iter(lambda: handle.read(65536), b""):
+                  h.update(chunk)
+              return h.hexdigest()
+            left, right = digest(f"out-par/{name}"), digest(f"out-seq/{name}")
+            if left != right:
+              raise SystemExit(f"mismatch {name}")
+            hashes[name] = left
+          topology = json.load(open("out-par/konde-topology.json"))
+          metrics = json.load(open("out-par/konde-metrics.json"))
+          assert topology["euler_characteristic"] == 1
+          assert topology["boundary_edges"] == 2 * (128 + 128)
+          assert topology["canon_write"] is False and topology["ai_calls"] == 0
+          assert metrics["volume"] == 128 * 128
+          assert metrics["canon_write"] is False and metrics["ai_calls"] == 0
+          print(json.dumps({
+            "window": [0, 0, 128, 128],
+            "parallel_s": parallel_s,
+            "sequential_s": sequential_s,
+            "identical": True,
+            "volume": metrics["volume"],
           }))
           PY
