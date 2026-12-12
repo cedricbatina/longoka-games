@@ -1,23 +1,12 @@
 #pragma once
+#include "vector2.hpp"
 #include <cmath>
 #include <optional>
 #include <stdexcept>
 namespace kongo_math {
-struct Point { double x,y; };
-inline Point operator+(Point a,Point b){return {a.x+b.x,a.y+b.y};}
-inline Point operator-(Point a,Point b){return {a.x-b.x,a.y-b.y};}
-inline Point operator*(Point a,double s){return {a.x*s,a.y*s};}
-inline double dot(Point a,Point b){return a.x*b.x+a.y*b.y;}
-inline double cross(Point a,Point b){return a.x*b.y-a.y*b.x;}
-inline double norm(Point a){return std::hypot(a.x,a.y);}
-inline double distance(Point a,Point b){return norm(a-b);}
+using Point = Vec2;
 inline Point interpolate(Point a,Point b,double t){return a+(b-a)*t;}
 inline Point midpoint(Point a,Point b){return interpolate(a,b,0.5);}
-inline Point unit(Point a){
-  double n=norm(a);
-  if(!(n>0)||!std::isfinite(n))throw std::domain_error("invalid direction");
-  return {a.x/n,a.y/n};
-}
 inline Point project(Point p,Point a,Point b){
   auto u=unit(b-a);return a+u*dot(p-a,u);
 }
