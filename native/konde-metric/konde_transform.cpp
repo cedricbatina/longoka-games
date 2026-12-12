@@ -1,4 +1,7 @@
 #include <fstream>
+#include <cmath>
+#include <functional>
+#include <stdexcept>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -72,6 +75,20 @@ static Fig projectHorizontal(const Fig& fig, long cy) {
   return out;
 }
 
+using Transform = std::function<Fig(const Fig&)>;
+static Fig compose(Fig state, const std::vector<Transform>& operations) {
+  for (const auto& operation : operations) state = operation(state);
+  return state;
+}
+static Fig contractHalf(Fig state, long cx, long cy) {
+  for (Pt& p : state) {
+    if ((p.x-cx)%2 || (p.y-cy)%2)
+      throw std::domain_error("non-integral dyadic contraction");
+    p.x=cx+(p.x-cx)/2; p.y=cy+(p.y-cy)/2;
+  }
+  return state;
+}
+
 static long centroidX(const Fig& fig) {
   long sum = 0;
   for (const Pt& p : fig) sum += p.x;
@@ -93,12 +110,66 @@ static std::string points(const Fig& fig) {
   return out.str();
 }
 
+
+struct Edge { Pt a,b; };
+static std::vector<Edge> kondeWindow(long x,long y,long w,long h) {
+  if(w<1 || h<1 || w>256 || h>256 || x < -1000000 || x > 1000000 || y < -1000000 || y > 1000000)
+    throw std::domain_error("window outside supported bounds");
+  std::vector<Edge> edges;
+  for(long j=y;j<=y+h;++j)
+    for(long i=x;i<x+w;++i) edges.push_back({{i,j},{i+1,j}});
+  for(long i=x;i<=x+w;++i)
+    for(long j=y;j<y+h;++j) edges.push_back({{i,j},{i,j+1}});
+  for(long j=y;j<y+h;++j)
+    for(long i=x;i<x+w;++i)
+      if((i+j)%2==0) edges.push_back({{i,j},{i+1,j+1}});
+      else edges.push_back({{i,j+1},{i+1,j}});
+  return edges;
+}
+static bool exportKonde(const std::string& dir,long x,long y,long w,long h) {
+  const auto edges=kondeWindow(x,y,w,h);
+  std::ofstream out(dir+"/konde-window.json");
+  std::ofstream svg(dir+"/konde-window.svg");
+  if(!out || !svg) return false;
+  out << "{\"schema_version\":\"1.0\",\"external_id\":\"kongo-math:konde-window\","
+      << "\"canon_write\":false,\"ai_calls\":0,\"coordinate_system\":\"x-right-y-down\","
+      << "\"origin\":["<<x<<','<<y<<"],\"width\":"<<w<<",\"height\":"<<h
+      << ",\"vertices\":"<<(w+1)*(h+1)<<",\"triangles\":"<<2*w*h<<",\"edges\":[";
+  svg << "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\""<<x-0.1<<' '<<y-0.1<<' '<<w+0.2<<' '<<h+0.2<<"\">\n";
+  bool first=true;
+  for(const auto& e:edges) {
+    if(!first) out<<',';
+    first=false;
+    out<<"[["<<e.a.x<<','<<e.a.y<<"],["<<e.b.x<<','<<e.b.y<<"]]";
+    svg<<"<line x1=\""<<e.a.x<<"\" y1=\""<<e.a.y<<"\" x2=\""<<e.b.x<<"\" y2=\""<<e.b.y<<"\" stroke=\"black\" stroke-width=\"0.035\"/>\n";
+  }
+  out<<"]}\n"; svg<<"</svg>\n";
+  out.close();svg.close();
+  return out && svg && edges.size()==static_cast<size_t>(3*w*h+w+h);
+}
+
 int main(int argc, char** argv) {
   if (argc < 2) {
     std::cerr << "usage: konde_transform <output-dir>\n";
     return 2;
   }
   const std::string dir = argv[1];
+  if(argc==7 && std::string(argv[2])=="--konde-window") {
+    try {
+      long args[4];
+      for(int i=0;i<4;++i) {
+        size_t used=0; const std::string s=argv[i+3];
+        args[i]=std::stol(s,&used);
+        if(used!=s.size()) return 2;
+      }
+      return exportKonde(dir,args[0],args[1],args[2],args[3])?0:1;
+    } catch(const std::exception& e) { std::cerr<<e.what()<<'\n'; return 2; }
+  }
+  if(argc!=2) return 2;
+  const auto k=kondeWindow(0,0,4,4);
+  const auto negative=kondeWindow(-1,-1,1,1);
+  if(k.size()!=56 || negative.size()!=5 || negative.back().a.x!=-1 || negative.back().a.y!=-1 || negative.back().b.x!=0 || negative.back().b.y!=0) return 1;
+  if(!exportKonde(dir,0,0,4,4)) return 1;
   const Fig square = {{0, 0}, {40, 0}, {40, 40}, {0, 40}};
   const long cx = 20;
   const long cy = 20;
@@ -108,11 +179,7 @@ int main(int argc, char** argv) {
   for (int i = 0; i < 4; i++) turned = rotate90(turned, cx, cy);
   const bool rotationFour = same(turned, square);
   const Fig expanded = scaleFrom(square, cx, cy, 2);
-  Fig retracted = expanded;
-  for (Pt& p : retracted) {
-    p.x = cx + (p.x - cx) / 2;
-    p.y = cy + (p.y - cy) / 2;
-  }
+  const Fig retracted = contractHalf(expanded,cx,cy);
   const bool scaleInverse = same(retracted, square);
   const bool moveRoundTrip = same(moveBy(moveBy(square, 10, -5), -10, 5), square);
   const bool reverseTwice = same(reverseOrder(reverseOrder(square)), square);
@@ -150,6 +217,104 @@ int main(int argc, char** argv) {
       << "  <polyline points=\"" << points(square) << "\" fill=\"none\" stroke=\"#48615a\"/>\n"
       << "  <polyline points=\"" << points(composed) << "\" fill=\"none\" stroke=\"#17322b\"/>\n"
       << "</svg>\n";
+
+  // Additive formal dynamics; historical receipt remains unchanged.
+  std::ofstream dynamics(dir + "/dyadic-dynamics.json");
+  std::ofstream dyadic(dir + "/dyadic-composition.svg");
+  if (!dynamics || !dyadic) return 2;
+  dynamics << "{\"schema_version\":\"1.0\",\"canon_write\":false,\"ai_calls\":0,"
+           << "\"knowledge_status\":\"formal-primitive\",\"ratio\":2,\"dt\":1,\"states\":[";
+  dyadic << "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-150 -150 340 340\">\n";
+  Fig state = square;
+  Pt previous = state.front(), velocity = {0,0};
+  const Transform expand = [=](const Fig& f){return scaleFrom(f,cx,cy,2);};
+  const Transform contract = [=](const Fig& f){return contractHalf(f,cx,cy);};
+  const Transform rotate = [=](const Fig& f){return rotate90(f,cx,cy);};
+  const Transform retain = [](const Fig& f){return f;};
+  const Transform move = [](const Fig& f){return moveBy(f,10,0);};
+  const std::vector<Transform> cycle = {expand,expand,expand,retain,contract,contract,contract};
+  const bool cycleReturn = same(compose(square,cycle),square);
+  const bool orderMatters = !same(compose(square,{rotate,move}),compose(square,{move,rotate}));
+  const Fig spiral = compose(square,{rotate,expand,rotate,expand});
+  const bool spiralExpected = same(spiral,{{100,100},{-60,100},{-60,-60},{100,-60}});
+  bool rejectsFraction = false;
+  try { contractHalf({{cx+1,cy}},cx,cy); }
+  catch (const std::domain_error&) { rejectsFraction = true; }
+  bool valid = cycleReturn && orderMatters && spiralExpected && rejectsFraction;
+  const long expectedX[] = {0,-20,-60,-140,-140,-60,-20,0};
+  for (int step = 0; step <= 7; ++step) {
+    const Pt position = state.front();
+    const Pt nextVelocity = {position.x - previous.x, position.y - previous.y};
+    if (step) dynamics << ',';
+    dynamics << "{\"step\":" << step << ",\"points\":\"" << points(state)
+             << "\",\"position\":[" << position.x << ',' << position.y << "],\"velocity\":";
+    if (step == 0) dynamics << "null";
+    else dynamics << '[' << nextVelocity.x << ',' << nextVelocity.y << ']';
+    dynamics << ",\"acceleration\":";
+    if (step < 2) dynamics << "null";
+    else dynamics << '[' << nextVelocity.x-velocity.x << ',' << nextVelocity.y-velocity.y << ']';
+    dynamics << '}';
+    valid = valid && centroidX(state)==cx && centroidY(state)==cy && position.x==expectedX[step] && position.y==expectedX[step];
+    if (step <= 3) {
+      Fig closed = state;
+      closed.push_back(state.front());
+      dyadic << "<polyline points=\"" << points(closed)
+             << "\" fill=\"none\" stroke=\"#17322b\"/>\n";
+    }
+    previous = position;
+    velocity = nextVelocity;
+    if (step < 7) state = cycle[step](state);
+  }
+  valid = valid && same(state,square);
+  dynamics << "],\"composition_checks\":{\"cycle_return\":" << (cycleReturn?"true":"false")
+           << ",\"order_matters\":" << (orderMatters?"true":"false")
+           << ",\"spiral_expected\":" << (spiralExpected?"true":"false")
+           << ",\"rejects_fraction\":" << (rejectsFraction?"true":"false")
+           << "},\"invariants\":{\"center_preserved_and_exact_return\":"
+           << (valid ? "true" : "false") << "}}\n";
+  dyadic << "</svg>\n";
+  dynamics.close(); dyadic.close();
+  if (!dynamics || !dyadic) return 2;
+  if (!valid) return 1;
+
+
+  // Formal scalar signal and opposing vector interactions, no physical units.
+  const double pi = std::acos(-1.0);
+  const auto wave = [=](double amplitude,double phase,double t,double x) {
+    return amplitude * std::sin(2*pi*(t-x)/8 + phase);
+  };
+  const auto near = [](double a,double b){return std::abs(a-b)<1e-10;};
+  bool rhythm = true, cancellation = true, propagation = true, amplitude = true;
+  std::ofstream signals(dir + "/dyadic-signals.json");
+  if (!signals) return 2;
+  signals << "{\"schema_version\":\"1.0\",\"canon_write\":false,\"ai_calls\":0,"
+          << "\"model\":\"formal-discrete-signal\",\"period_steps\":8,\"samples\":[";
+  for (int t=0;t<=16;++t) {
+    const double a = wave(2,0,t,0), b = wave(2,pi,t,0);
+    rhythm = rhythm && near(a,wave(2,0,t+8,0));
+    cancellation = cancellation && near(a+b,0);
+    propagation = propagation && near(wave(2,0,t,1),wave(2,0,t-1,0));
+    amplitude = amplitude && near(wave(4,0,t,0),2*a) && near(wave(1,0,t,0),a/2);
+    if(t) signals << ',';
+    signals << "{\"step\":" << t << ",\"positive\":" << a << ",\"opposite\":" << b
+            << ",\"amplified\":" << wave(4,0,t,0) << ",\"attenuated\":" << wave(1,0,t,0)
+            << ",\"propagated\":" << wave(2,0,t,1) << '}';
+  }
+  const auto resultant = [](Pt a,Pt b){return Pt{a.x+b.x,a.y+b.y};};
+  const Pt balanced = resultant({8,0},{-8,0});
+  const Pt resisted = resultant({8,0},{-2,0});
+  const bool interaction = balanced.x==0 && balanced.y==0 && resisted.x==6 && resisted.y==0;
+  signals << "],\"interaction\":{\"opposed_resultant\":[" << balanced.x << ',' << balanced.y
+          << "],\"resisted_resultant\":[" << resisted.x << ',' << resisted.y << "]},\"checks\":{"
+          << "\"periodicity\":" << (rhythm?"true":"false")
+          << ",\"phase_cancellation\":" << (cancellation?"true":"false")
+          << ",\"propagation_delay\":" << (propagation?"true":"false")
+          << ",\"dyadic_amplitude\":" << (amplitude?"true":"false")
+          << ",\"vector_resultant\":" << (interaction?"true":"false") << "}}\n";
+  signals.close();
+  if (!signals) return 2;
+  if (!rhythm || !cancellation || !propagation || !amplitude || !interaction) return 1;
+
   if (!polarityTwice || !mirrorTwice || !rotationFour || !scaleInverse || !moveRoundTrip
       || !reverseTwice || !projectionLosesY || !equilibrium) {
     return 1;
