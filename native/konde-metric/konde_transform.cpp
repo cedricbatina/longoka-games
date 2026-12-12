@@ -221,6 +221,32 @@ static bool exportExtrusion(const std::string& dir,long x,long y,long w,long h) 
   }
   for(const auto& e:incidence)if(e.second.first!=2||e.second.second!=0)return false;
   if(2*n-static_cast<long>(incidence.size())+static_cast<long>(faces.size())!=2)return false;
+  // Local coordinates avoid cancellation from large translated origins.
+  const auto point=[=](long v)->std::array<long long,3>{
+    return {v%n%(w+1),v%n/(w+1),v/n};
+  };
+  long long volume6=0, area2=0, moment[3]={0,0,0};
+  for(const auto& t:faces){
+    const auto a=point(t[0]),b=point(t[1]),c=point(t[2]);
+    const long long ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2];
+    const long long vx=c[0]-a[0],vy=c[1]-a[1],vz=c[2]-a[2];
+    const long long nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+    // All faces of this axis-aligned extrusion have axis-aligned normals.
+    if((nx!=0)+(ny!=0)+(nz!=0)!=1)return false;
+    area2+=(nx<0?-nx:nx)+(ny<0?-ny:ny)+(nz<0?-nz:nz);
+    const long long d=a[0]*nx+a[1]*ny+a[2]*nz;
+    volume6+=d;
+    for(int k=0;k<3;++k)moment[k]+=d*(a[k]+b[k]+c[k]);
+  }
+  if(volume6!=6LL*w*h || area2!=4LL*(w*h+w+h))return false;
+  if(moment[0]!=2LL*volume6*w || moment[1]!=2LL*volume6*h || moment[2]!=2LL*volume6)return false;
+  std::ofstream metrics(dir+"/konde-metrics.json");
+  if(!metrics)return false;
+  metrics<<"{\"schema_version\":\"1.0\",\"canon_write\":false,\"ai_calls\":0,"
+         <<"\"model\":\"formal-unit-extrusion\",\"volume\":"<<volume6/6
+         <<",\"surface_area\":"<<area2/2<<",\"centroid_numerator\":["
+         <<2LL*x+w<<','<<2LL*y+h<<",1],\"centroid_denominator\":2}\n";
+  metrics.close();if(!metrics)return false;
   std::ofstream out(dir+"/konde-extrusion.obj");
   if(!out)return false;
   out<<"# Kongo-Math formal unit-height extrusion; not a historical glyph\n";
