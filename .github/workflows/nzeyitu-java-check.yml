@@ -24,7 +24,23 @@ jobs:
           java-version: '17'
           cache: maven
           cache-dependency-path: backend-java/pom.xml
-      - run: mvn -B test
+      - name: Prepare existing native media CLI and FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          g++ -O2 -std=c++17 ../native/konde-metric/media_metrics.cpp -o "${RUNNER_TEMP}/media_metrics"
+      - name: Run Java and real audio interface tests
+        env:
+          CREATIVE_FFMPEG: /usr/bin/ffmpeg
+          CREATIVE_NATIVE_METRICS: ${{ runner.temp }}/media_metrics
+        run: |
+          mvn -B test
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          report=ET.parse("target/surefire-reports/TEST-com.longoka.games.orchestration.ExecutionPlanTest.xml")
+          tests=[t for t in report.iter("testcase") if t.attrib.get("name")=="decodesActualWavThroughNativeFftWhenConfigured"]
+          assert len(tests)==1 and not any(tests[0].find(x) is not None for x in ("skipped","failure","error"))
+          PY
       - run: node --check run-noun-divergence.mjs
 
       - run: node --test run-noun-divergence.test.mjs
