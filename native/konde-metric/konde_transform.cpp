@@ -195,6 +195,41 @@ static bool exportTopology(const std::string& dir,long x,long y,long w,long h) {
   out<<"]}\n";out.close();return static_cast<bool>(out);
 }
 
+
+static bool exportExtrusion(const std::string& dir,long x,long y,long w,long h) {
+  const long n=(w+1)*(h+1);
+  const auto id=[=](long i,long j){return (j-y)*(w+1)+(i-x);};
+  std::vector<std::array<long,3>> faces;
+  for(long j=y;j<y+h;++j) for(long i=x;i<x+w;++i) {
+    const long a=id(i,j),b=id(i+1,j),c=id(i+1,j+1),d=id(i,j+1);
+    const auto add=[&](long p,long q,long r){
+      faces.push_back({r,q,p});faces.push_back({p+n,q+n,r+n});
+    };
+    if((i+j)%2==0){add(a,b,c);add(a,c,d);}
+    else {add(a,b,d);add(b,c,d);}
+  }
+  const auto side=[&](long a,long b){
+    faces.push_back({a,b,b+n});faces.push_back({a,b+n,a+n});
+  };
+  for(long i=x;i<x+w;++i){side(id(i,y),id(i+1,y));side(id(i+1,y+h),id(i,y+h));}
+  for(long j=y;j<y+h;++j){side(id(x+w,j),id(x+w,j+1));side(id(x,j+1),id(x,j));}
+  std::map<std::pair<long,long>,std::pair<int,int>> incidence;
+  for(const auto& t:faces) for(int k=0;k<3;++k){
+    long a=t[k],b=t[(k+1)%3];int sign=a<b?1:-1;
+    if(a>b)std::swap(a,b);
+    auto& e=incidence[{a,b}];++e.first;e.second+=sign;
+  }
+  for(const auto& e:incidence)if(e.second.first!=2||e.second.second!=0)return false;
+  if(2*n-static_cast<long>(incidence.size())+static_cast<long>(faces.size())!=2)return false;
+  std::ofstream out(dir+"/konde-extrusion.obj");
+  if(!out)return false;
+  out<<"# Kongo-Math formal unit-height extrusion; not a historical glyph\n";
+  for(long z=0;z<=1;++z)for(long j=y;j<=y+h;++j)for(long i=x;i<=x+w;++i)
+    out<<"v "<<i<<' '<<j<<' '<<z<<'\n';
+  for(const auto& t:faces)out<<"f "<<t[0]+1<<' '<<t[1]+1<<' '<<t[2]+1<<'\n';
+  out.close();return static_cast<bool>(out);
+}
+
 int main(int argc, char** argv) {
   if (argc < 2) {
     std::cerr << "usage: konde_transform <output-dir>\n";
@@ -209,14 +244,14 @@ int main(int argc, char** argv) {
         args[i]=std::stol(s,&used);
         if(used!=s.size()) return 2;
       }
-      return exportKonde(dir,args[0],args[1],args[2],args[3]) && exportTopology(dir,args[0],args[1],args[2],args[3])?0:1;
+      return exportKonde(dir,args[0],args[1],args[2],args[3]) && exportTopology(dir,args[0],args[1],args[2],args[3]) && exportExtrusion(dir,args[0],args[1],args[2],args[3])?0:1;
     } catch(const std::exception& e) { std::cerr<<e.what()<<'\n'; return 2; }
   }
   if(argc!=2) return 2;
   const auto k=kondeWindow(0,0,4,4);
   const auto negative=kondeWindow(-1,-1,1,1);
   if(k.size()!=56 || negative.size()!=5 || negative.back().a.x!=-1 || negative.back().a.y!=-1 || negative.back().b.x!=0 || negative.back().b.y!=0) return 1;
-  if(!exportKonde(dir,0,0,4,4) || !exportTopology(dir,0,0,4,4)) return 1;
+  if(!exportKonde(dir,0,0,4,4) || !exportTopology(dir,0,0,4,4) || !exportExtrusion(dir,0,0,4,4)) return 1;
   const Fig square = {{0, 0}, {40, 0}, {40, 40}, {0, 40}};
   const long cx = 20;
   const long cy = 20;
