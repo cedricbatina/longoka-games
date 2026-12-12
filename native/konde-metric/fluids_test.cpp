@@ -33,7 +33,8 @@ int main(){
   ScalarGrid2D ramp(5,3);
   for(std::size_t y=0;y<3;++y)for(std::size_t x=0;x<5;++x)
     ramp.at(x,y)=static_cast<double>(x);
-  auto shifted=advect_scalar(ramp,constant,0.5,1,Boundary2D::Clamp);
+  VectorGrid2D rightward(5,3,{2,0});
+  auto shifted=advect_scalar(ramp,rightward,0.5,1,Boundary2D::Clamp);
   check(near(shifted.at(3,1),2));
   check(near(shifted.at(0,1),0));
 
