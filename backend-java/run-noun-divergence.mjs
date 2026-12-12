@@ -1,4 +1,8 @@
 import fs from 'node:fs'
+import { createHash } from 'node:crypto'
+import { fileURLToPath } from 'node:url'
+import path from 'node:path'
+import { spawnSync } from 'node:child_process'
 import { spawn } from 'node:child_process'
 
 const args = process.argv.slice(2)
@@ -30,10 +34,50 @@ const mavenArgs = ['-o', '-q', 'compile', 'exec:java', '-Dexec.mainClass=com.lon
 if (args[0] === '--nzeyitu-export') mavenArgs.push('-Dexec.args="--nzeyitu-export target/nzeyitu-input.json"')
 if (args[0] === '--root-index') mavenArgs.push('-Dexec.args="--root-index target/recorded-root-index.json"')
 if (offline) mavenArgs.push('-Dexec.args="--root-index-from-export target/nzeyitu-input.json target/recorded-root-index.json"')
+// Cache only explicit offline snapshots; never claim remote DB freshness.
+const root = path.dirname(fileURLToPath(import.meta.url))
+const input = path.join(root, 'target/nzeyitu-input.json')
+const output = path.join(root, 'target/recorded-root-index.json')
+const receipt = output + '.cache.json'
+const hash = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+function fingerprint() {
+  const git = args => spawnSync('git', args, { cwd: root, encoding: 'utf8' })
+  const head = git(['rev-parse', 'HEAD'])
+  const status = git(['status', '--porcelain', '--untracked-files=all', '--', 'src', 'pom.xml', 'run-noun-divergence.mjs'])
+  if (head.status !== 0 || status.status !== 0 || status.stdout.trim()) return null
+  return { source: hash(input), engine: head.stdout.trim() }
+}
+let before = null
+if (offline) {
+  before = fingerprint()
+  if (before) {
+    try {
+      const previous = JSON.parse(fs.readFileSync(receipt, 'utf8'))
+      if (previous.source === before.source && previous.engine === before.engine &&
+          previous.output === hash(output)) {
+        console.log('UNCHANGED: local snapshot and verified output; remote freshness not checked')
+        process.exit(0)
+      }
+    } catch { /* Missing or damaged cache: rebuild. */ }
+  }
+  fs.rmSync(receipt, { force: true })
+}
 const child = spawn(
   'mvn',
   mavenArgs,
-  { env, stdio: 'inherit', shell: true },
+  { cwd: root, env, stdio: 'inherit', shell: true },
 )
 child.on('error', error => { console.error(error.message); process.exitCode = 1 })
-child.on('exit', (code) => process.exit(code ?? 1))
+child.on('exit', (code) => {
+  if (code === 0 && offline && before) {
+    try {
+      const after = fingerprint()
+      if (after && after.source === before.source && after.engine === before.engine) {
+        const tmp = receipt + '.' + process.pid + '.tmp'
+        fs.writeFileSync(tmp, JSON.stringify({ ...after, output: hash(output) }))
+        fs.renameSync(tmp, receipt)
+      }
+    } catch (error) { console.warn('Cache not recorded:', error.message) }
+  }
+  process.exit(code ?? 1)
+})
