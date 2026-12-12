@@ -1,8 +1,12 @@
 import fs from 'node:fs'
 import { spawn } from 'node:child_process'
 
-const envPath = process.env.KIKONGO_BOOK_ENV_FILE || 'D:/works/lectures/longoka/.env'
+const args = process.argv.slice(2)
+if (args.length && (args.length !== 1 || !['--nzeyitu-export', '--root-index', '--root-index-from-export'].includes(args[0]))) throw new Error('Usage: node run-noun-divergence.mjs [--nzeyitu-export|--root-index|--root-index-from-export]')
+const offline = args[0] === '--root-index-from-export'
 const env = { ...process.env }
+if (!offline) {
+const envPath = process.env.KIKONGO_BOOK_ENV_FILE || 'D:/works/lectures/longoka/.env'
 for (const line of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
   const trimmed = line.trim()
   if (!trimmed || trimmed.startsWith('#')) continue
@@ -21,11 +25,11 @@ env.LEX_DB_NAME = env.NUXT_MYSQL_DATABASE || env.DB_NAME || env.LEX_DB_NAME
 env.LEX_DB_USER = env.NUXT_MYSQL_USER || env.DB_USER || env.LEX_DB_USER
 env.LEX_DB_PASS = env.NUXT_MYSQL_PASSWORD ?? env.DB_PASSWORD ?? env.LEX_DB_PASS ?? ''
 
-const args = process.argv.slice(2)
-if (args.length && (args.length !== 1 || !['--nzeyitu-export', '--root-index'].includes(args[0]))) throw new Error('Usage: node run-noun-divergence.mjs [--nzeyitu-export|--root-index]')
+}
 const mavenArgs = ['-o', '-q', 'compile', 'exec:java', '-Dexec.mainClass=com.longoka.games.lexikongo.NounClassDivergenceScan']
 if (args[0] === '--nzeyitu-export') mavenArgs.push('-Dexec.args="--nzeyitu-export target/nzeyitu-input.json"')
 if (args[0] === '--root-index') mavenArgs.push('-Dexec.args="--root-index target/recorded-root-index.json"')
+if (offline) mavenArgs.push('-Dexec.args="--root-index-from-export target/nzeyitu-input.json target/recorded-root-index.json"')
 const child = spawn(
   'mvn',
   mavenArgs,
