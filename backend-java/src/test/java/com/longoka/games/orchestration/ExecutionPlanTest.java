@@ -50,4 +50,22 @@ class ExecutionPlanTest {
         new ExecutionPlan.Step("b", Set.of("a"), "x", "")));
     assertThrows(IllegalStateException.class, cyclic::orderedStepIds);
   }
+
+  @Test void consumesNativeAudioJson() throws Exception {
+    String json="{\"schema_version\":\"native-media-metrics.v1\",\"audio\":{\"sample_rate\":48000,\"sample_count\":4,\"peak\":1,\"rms\":1,\"mean_absolute\":1,\"crest_factor\":1,\"zero_crossing_rate\":1}}";
+    var step=ExecutionPlan.nativeMeasurement("audio",Set.of(),json);
+    assertEquals("native-audio",step.adapter());
+    assertEquals(List.of("audio"),new ExecutionPlan(List.of(step)).orderedStepIds());
+    assertEquals(step.payload(),ExecutionPlan.nativeMeasurement("audio",Set.of()," "+json+" ").payload());
+    assertThrows(IllegalArgumentException.class,()->ExecutionPlan.nativeMeasurement("audio",Set.of(),json.replace("\"peak\":1","\"peak\":2")));
+    assertThrows(IllegalArgumentException.class,()->ExecutionPlan.nativeMeasurement("audio",Set.of(),json.replace("\"peak\":1","\"unknown\":1")));
+  }
+
+  @Test void consumesNativeImageJson() throws Exception {
+    String json="{\"schema_version\":\"native-media-metrics.v1\",\"image\":{\"width\":3,\"height\":3,\"mean\":0.3333333333333333,\"contrast_stddev\":0.47,\"sharpness\":16,\"edge_density\":1}}";
+    var step=ExecutionPlan.nativeMeasurement("image",Set.of(),json);
+    assertEquals("native-image",step.adapter());
+    assertThrows(IllegalArgumentException.class,()->ExecutionPlan.nativeMeasurement("image",Set.of(),json.replace("\"width\":3","\"width\":0")));
+  }
+
 }
