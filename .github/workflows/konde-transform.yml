@@ -17,6 +17,16 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -pedantic native/konde-metric/geometry_construction_test.cpp -o geometry_test
           ./geometry_test
+      - name: Test formal dynamics primitives
+        run: |
+          g++ -std=c++17 -Wall -Wextra -pedantic native/konde-metric/dynamics_test.cpp -o dynamics_test
+          ./dynamics_test
+      - name: Test formal fields and trajectories
+        run: |
+          g++ -std=c++17 -Wall -Wextra -pedantic native/konde-metric/fields_test.cpp -o fields_test
+          ./fields_test
+      - name: Test signal superposition and sampling
+        run: |
           g++ -std=c++17 -Wall -Wextra -pedantic native/konde-metric/signal_test.cpp -o signal_test
           ./signal_test
       - name: Compile and run the existing formal transform
