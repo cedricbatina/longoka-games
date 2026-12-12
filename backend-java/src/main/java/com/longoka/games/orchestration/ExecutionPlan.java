@@ -1,5 +1,8 @@
 package com.longoka.games.orchestration;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -50,6 +53,59 @@ public final class ExecutionPlan {
       }
     }
     steps = Collections.unmodifiableMap(collected);
+  }
+
+  /** Bind a native measurement to a plan step; does not execute or authorize rendering. */
+  public static Step nativeMeasurement(String id, Set<String> dependencies, String json) throws IOException {
+    if (json == null || json.length() > 65536) throw new IllegalArgumentException("invalid metrics length");
+    var mapper = new ObjectMapper();
+    mapper.enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+    mapper.enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
+    JsonNode root = mapper.readTree(json);
+    if (root == null || !root.isObject() || root.size() != 2 ||
+        !"native-media-metrics.v1".equals(root.path("schema_version").asText()))
+      throw new IllegalArgumentException("invalid native metrics envelope");
+    boolean audio = root.has("audio");
+    if (audio == root.has("image")) throw new IllegalArgumentException("expected one media kind");
+    JsonNode m = root.path(audio ? "audio" : "image");
+    if (!m.isObject() || m.size() != (audio ? 7 : 6))
+      throw new IllegalArgumentException("invalid metrics shape");
+    if (audio) {
+      integral(m,"sample_rate",8000,192000);
+      integral(m,"sample_count",1,1000000);
+      bounded(m,"peak",0,1);
+      bounded(m,"rms",0,1);
+      bounded(m,"mean_absolute",0,1);
+      bounded(m,"crest_factor",0,1000000);
+      bounded(m,"zero_crossing_rate",0,1);
+    } else {
+      integral(m,"width",3,4096);
+      integral(m,"height",3,4096);
+      bounded(m,"mean",0,1);
+      bounded(m,"contrast_stddev",0,1);
+      bounded(m,"sharpness",0,32);
+      bounded(m,"edge_density",0,1);
+    }
+    // Sort keys recursively so whitespace and field order cannot change the plan.
+    var ordered = new java.util.TreeMap<String,Object>();
+    var fields = new java.util.TreeMap<String,JsonNode>();
+    m.fields().forEachRemaining(e -> fields.put(e.getKey(),e.getValue()));
+    ordered.put("schema_version","native-media-metrics.v1");
+    ordered.put(audio?"audio":"image",fields);
+    return new Step(id, dependencies, audio?"native-audio":"native-image",
+        mapper.writeValueAsString(ordered));
+  }
+
+  private static void bounded(JsonNode m,String key,double min,double max) {
+    JsonNode n=m.path(key);
+    if (!n.isNumber() || !Double.isFinite(n.doubleValue()) ||
+        n.doubleValue()<min || n.doubleValue()>max)
+      throw new IllegalArgumentException("invalid metric: "+key);
+  }
+
+  private static void integral(JsonNode m,String key,int min,int max) {
+    if (!m.path(key).isIntegralNumber()) throw new IllegalArgumentException("noninteger: "+key);
+    bounded(m,key,min,max);
   }
 
   public Map<String, Step> steps() {
