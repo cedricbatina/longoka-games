@@ -21,7 +21,7 @@ import java.util.TreeSet;
 
 /**
  * Deterministic dependency planner for existing Creative Systems adapters.
- * Plans and fingerprints work; the read-only Prolog bridge never dispatches rendering.
+ * Read-only media measurement and constraint checks; no render dispatch.
  */
 public final class ExecutionPlan {
   public record Step(String id, Set<String> dependsOn, String adapter, String payload) {
@@ -63,21 +63,37 @@ public final class ExecutionPlan {
     mapper.enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
     JsonNode root = mapper.readTree(json);
     if (root == null || !root.isObject() || root.size() != 2 ||
-        !"native-media-metrics.v1".equals(root.path("schema_version").asText()))
+        !Set.of("native-media-metrics.v1","native-media-metrics.v2").contains(root.path("schema_version").asText()))
       throw new IllegalArgumentException("invalid native metrics envelope");
+    boolean v2 = "native-media-metrics.v2".equals(root.path("schema_version").asText());
     boolean audio = root.has("audio");
+    if(v2 && !audio) throw new IllegalArgumentException("v2 requires audio");
     if (audio == root.has("image")) throw new IllegalArgumentException("expected one media kind");
     JsonNode m = root.path(audio ? "audio" : "image");
-    if (!m.isObject() || m.size() != (audio ? 7 : 6))
+    if (!m.isObject() || m.size() != (audio ? (v2 ? 13 : 7) : 6))
       throw new IllegalArgumentException("invalid metrics shape");
     if (audio) {
       integral(m,"sample_rate",8000,192000);
-      integral(m,"sample_count",1,1000000);
+      integral(m,"sample_count",1,v2?65536:1000000);
       bounded(m,"peak",0,1);
       bounded(m,"rms",0,1);
       bounded(m,"mean_absolute",0,1);
       bounded(m,"crest_factor",0,1000000);
       bounded(m,"zero_crossing_rate",0,1);
+      if(v2){
+        int n=m.path("sample_count").intValue(),rate=m.path("sample_rate").intValue();
+        bounded(m,"dominant_hz",0,rate/2.0);
+        bounded(m,"centroid_hz",0,rate/2.0);
+        bounded(m,"dominant_magnitude",0,n+1e-8);
+        integral(m,"block_samples",rate/100,rate/100);
+        int block=rate/100, count=(n+block-1)/block;
+        for(String key:List.of("block_rms","onset_strength")){
+          JsonNode a=m.path(key);
+          if(!a.isArray() || a.size()!=count) throw new IllegalArgumentException("invalid "+key);
+          for(JsonNode x:a)if(!x.isNumber()||!Double.isFinite(x.doubleValue())||x.doubleValue()<0||x.doubleValue()>1)
+            throw new IllegalArgumentException("invalid envelope value");
+        }
+      }
     } else {
       integral(m,"width",3,4096);
       integral(m,"height",3,4096);
@@ -90,7 +106,7 @@ public final class ExecutionPlan {
     var ordered = new java.util.TreeMap<String,Object>();
     var fields = new java.util.TreeMap<String,JsonNode>();
     m.fields().forEachRemaining(e -> fields.put(e.getKey(),e.getValue()));
-    ordered.put("schema_version","native-media-metrics.v1");
+    ordered.put("schema_version",root.path("schema_version").asText());
     ordered.put(audio?"audio":"image",fields);
     return new Step(id, dependencies, audio?"native-audio":"native-image",
         mapper.writeValueAsString(ordered));
@@ -106,6 +122,71 @@ public final class ExecutionPlan {
   private static void integral(JsonNode m,String key,int min,int max) {
     if (!m.path(key).isIntegralNumber()) throw new IllegalArgumentException("noninteger: "+key);
     bounded(m,key,min,max);
+  }
+
+  /**
+   * Decode one bounded window of an existing local audio file and measure it
+   * with the existing native CLI. Offsets are measured in seconds from media start.
+   * No renderer, no network input, no output media. Caller controls scheduling.
+   */
+  public static Step measureAudioWindow(String id, Set<String> dependencies,
+      java.nio.file.Path ffmpeg, java.nio.file.Path nativeCli, java.nio.file.Path source,
+      double offsetSeconds, int sampleCount) throws IOException, InterruptedException {
+    for(var file:List.of(ffmpeg,nativeCli,source))
+      if(!java.nio.file.Files.isRegularFile(file)) throw new IOException("missing configured local file");
+    if(!Double.isFinite(offsetSeconds)||offsetSeconds<0||sampleCount<1||sampleCount>65536)
+      throw new IllegalArgumentException("invalid audio window");
+    final int rate=48000;
+    // A small fixed-duration decode bounds memory even for very long inputs.
+    String duration=String.format(java.util.Locale.ROOT,"%.9f",(double)sampleCount/rate);
+    byte[] pcm=boundedProcess(List.of(ffmpeg.toAbsolutePath().toString(),"-nostdin","-hide_banner",
+        "-loglevel","error","-threads","1","-protocol_whitelist","file,pipe",
+        "-ss",Double.toString(offsetSeconds),"-i",source.toAbsolutePath().toString(),
+        "-map","0:a:0","-vn","-sn","-dn","-t",duration,"-ac","1","-ar",Integer.toString(rate),
+        "-c:a","pcm_f32le","-f","f32le","pipe:1"),new byte[0],sampleCount*4+4096,30);
+    if(pcm.length==0||pcm.length%4!=0)throw new IOException("empty or incomplete PCM window");
+    int n=Math.min(sampleCount,pcm.length/4);
+    var buf=java.nio.ByteBuffer.wrap(pcm).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+    StringBuilder in=new StringBuilder(n*16+32).append(rate).append(' ').append(n);
+    for(int i=0;i<n;++i){
+      float x=buf.getFloat();
+      if(!Float.isFinite(x)||x<-1||x>1)throw new IOException("decoded sample outside normalized range");
+      in.append(' ').append(Float.toString(x));
+    }
+    byte[] json=boundedProcess(List.of(nativeCli.toAbsolutePath().toString(),"audio-spectrum"),
+        in.toString().getBytes(StandardCharsets.UTF_8),65536,15);
+    Step measured=nativeMeasurement(id,dependencies,new String(json,StandardCharsets.UTF_8));
+    // Bind window provenance without treating the decoded mono peak as original multichannel peak.
+    var mapper=new ObjectMapper();
+    var payload=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree(measured.payload());
+    payload.put("offset_seconds",offsetSeconds);
+    payload.put("channel_mode","mono_downmix");
+    return new Step(id,dependencies,measured.adapter(),mapper.writeValueAsString(payload));
+  }
+
+  private static byte[] boundedProcess(List<String> args, byte[] input, int limit, int seconds)
+      throws IOException, InterruptedException {
+    Process proc=new ProcessBuilder(args).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+    var workers=java.util.concurrent.Executors.newFixedThreadPool(2);
+    try {
+      var writer=workers.submit(()->{try(var out=proc.getOutputStream()){out.write(input);}return null;});
+      var reader=workers.submit(()->{try(var in=proc.getInputStream()){
+        byte[] result=in.readNBytes(limit+1);
+        if(result.length>limit){proc.destroyForcibly();throw new IOException("process output limit");}
+        return result;
+      }});
+      if(!proc.waitFor(seconds,java.util.concurrent.TimeUnit.SECONDS))throw new IOException("media process timeout");
+      if(proc.exitValue()!=0)throw new IOException("media process failed: "+proc.exitValue());
+      try{
+        writer.get(1,java.util.concurrent.TimeUnit.SECONDS);
+        return reader.get(1,java.util.concurrent.TimeUnit.SECONDS);
+      }catch(java.util.concurrent.ExecutionException|java.util.concurrent.TimeoutException e){
+        throw new IOException("media exchange failed",e);
+      }
+    }finally{
+      if(proc.isAlive())proc.destroyForcibly();
+      workers.shutdownNow();
+    }
   }
 
   public Map<String, Step> steps() {
@@ -193,32 +274,12 @@ public final class ExecutionPlan {
         "plan_sha256",sha,"stages",stages,"asset_status",assetStatus,
         "asset_role",assetRole,"adapter",adapter));
     if(request.length > 4096) throw new IllegalArgumentException("planning request too large");
-    Process proc = new ProcessBuilder(swipl.toAbsolutePath().toString(), "-q",
-        "-s",module.toAbsolutePath().toString(),"-g","planning_decision_cli","-t","halt")
-        .redirectError(ProcessBuilder.Redirect.DISCARD).start();
-    var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
-    try {
-      var writer = pool.submit(() -> {
-        try(var stdin = proc.getOutputStream()) { stdin.write(request); stdin.write(10); }
-        return null;
-      });
-      var reader = pool.submit(() -> proc.getInputStream().readNBytes(16385));
-      if(!proc.waitFor(10,java.util.concurrent.TimeUnit.SECONDS))
-        throw new IOException("Prolog decision timeout");
-      if(proc.exitValue()!=0) throw new IOException("Prolog failed: "+proc.exitValue());
-      try {
-        writer.get(1,java.util.concurrent.TimeUnit.SECONDS);
-        byte[] response=reader.get(1,java.util.concurrent.TimeUnit.SECONDS);
-        if(response.length>16384) throw new IOException("Prolog response too large");
-        return parsePlanningDecision(sha, mapper.readTree(response));
-      } catch(java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
-        throw new IOException("Prolog exchange failed",e);
-      }
-    } finally {
-      if(proc.isAlive()) proc.destroyForcibly();
-      pool.shutdownNow();
-    }
+    byte[] response=boundedProcess(List.of(swipl.toAbsolutePath().toString(), "-q",
+        "-s",module.toAbsolutePath().toString(),"-g","planning_decision_cli","-t","halt"),
+        request,16384,10);
+    return parsePlanningDecision(sha, mapper.readTree(response));
   }
+
 
   static PlanningDecision parsePlanningDecision(String sha, JsonNode result) throws IOException {
     if(result==null || !result.isObject() ||

@@ -33,27 +33,27 @@ jobs:
           persist-credentials: false
           sparse-checkout: packages/kikongo-noun-prefix-engine/prolog/creative_pipeline_constraints.pl
           sparse-checkout-cone-mode: false
-      - name: Install SWI-Prolog on CI runner
+      - name: Prepare existing native media CLI and FFmpeg
         run: |
           sudo apt-get update
-          sudo apt-get install -y swi-prolog-nox
-      - name: Run Java tests with real SWI-Prolog bridge
+          sudo apt-get install -y ffmpeg swi-prolog-nox
+          g++ -O2 -std=c++17 ../native/konde-metric/media_metrics.cpp -o "${RUNNER_TEMP}/media_metrics"
+      - name: Run Java and real audio interface tests
         env:
           CREATIVE_SWIPL: /usr/bin/swipl
           CREATIVE_PROLOG_MODULE: ${{ github.workspace }}/.creative-prolog-source/packages/kikongo-noun-prefix-engine/prolog/creative_pipeline_constraints.pl
+          CREATIVE_FFMPEG: /usr/bin/ffmpeg
+          CREATIVE_NATIVE_METRICS: ${{ runner.temp }}/media_metrics
         run: |
-          set -eu
-          test -x "$CREATIVE_SWIPL"
           test -f "$CREATIVE_PROLOG_MODULE"
-          "$CREATIVE_SWIPL" --version
           mvn -B test
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
-          report = ET.parse("target/surefire-reports/TEST-com.longoka.games.orchestration.ExecutionPlanTest.xml")
-          tests = [t for t in report.iter("testcase") if t.attrib.get("name") == "callsRealPrologWhenConfigured"]
-          assert len(tests) == 1, "SWI bridge test absent"
-          assert not any(tests[0].find(x) is not None for x in ("skipped", "failure", "error")), "SWI bridge test did not pass"
-          print("Real Java/SWI exchange: PASS")
+          report=ET.parse("target/surefire-reports/TEST-com.longoka.games.orchestration.ExecutionPlanTest.xml")
+          tests=[t for t in report.iter("testcase") if t.attrib.get("name")=="decodesActualWavThroughNativeFftWhenConfigured"]
+          assert len(tests)==1 and not any(tests[0].find(x) is not None for x in ("skipped","failure","error"))
+          prolog=[t for t in report.iter("testcase") if t.attrib.get("name")=="callsRealPrologWhenConfigured"]
+          assert len(prolog)==1 and not any(prolog[0].find(x) is not None for x in ("skipped","failure","error"))
           PY
       - run: node --check run-noun-divergence.mjs
 

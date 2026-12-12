@@ -69,6 +69,31 @@ class ExecutionPlanTest {
   }
 
 
+  @Test void decodesActualWavThroughNativeFftWhenConfigured() throws Exception {
+    String ffmpeg=System.getenv("CREATIVE_FFMPEG"),nativeCli=System.getenv("CREATIVE_NATIVE_METRICS");
+    org.junit.jupiter.api.Assumptions.assumeTrue(ffmpeg!=null && nativeCli!=null);
+    var file=java.nio.file.Files.createTempFile("native-audio-unit-",".wav");
+    try {
+      int n=48000;
+      var wav=java.nio.ByteBuffer.allocate(44+n*2).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+      wav.put("RIFF".getBytes(java.nio.charset.StandardCharsets.US_ASCII)).putInt(36+n*2)
+        .put("WAVEfmt ".getBytes(java.nio.charset.StandardCharsets.US_ASCII)).putInt(16)
+        .putShort((short)1).putShort((short)1).putInt(48000).putInt(96000)
+        .putShort((short)2).putShort((short)16)
+        .put("data".getBytes(java.nio.charset.StandardCharsets.US_ASCII)).putInt(n*2);
+      for(int i=0;i<n;++i)wav.putShort((short)Math.round(16000*Math.sin(2*Math.PI*440*i/48000)));
+      java.nio.file.Files.write(file,wav.array());
+      var step=ExecutionPlan.measureAudioWindow("audio",Set.of(),java.nio.file.Path.of(ffmpeg),
+          java.nio.file.Path.of(nativeCli),file,0,48000);
+      var json=new com.fasterxml.jackson.databind.ObjectMapper().readTree(step.payload());
+      assertEquals("native-media-metrics.v2",json.path("schema_version").asText());
+      assertEquals(440,json.path("audio").path("dominant_hz").doubleValue(),0.01);
+      assertEquals(100,json.path("audio").path("block_rms").size());
+      assertEquals(48000,json.path("audio").path("sample_count").intValue());
+      assertEquals("mono_downmix",json.path("channel_mode").asText());
+    } finally {java.nio.file.Files.deleteIfExists(file);}
+  }
+
   @Test void rejectsUnboundOrAuthorizingPrologResponse() throws Exception {
     var mapper=new com.fasterxml.jackson.databind.ObjectMapper();
     String sha=sample().receipt().planSha256();
