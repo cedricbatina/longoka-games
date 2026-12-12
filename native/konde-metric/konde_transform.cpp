@@ -1,4 +1,5 @@
 #include <fstream>
+#include <cmath>
 #include <functional>
 #include <stdexcept>
 #include <iostream>
@@ -221,6 +222,44 @@ int main(int argc, char** argv) {
   dynamics.close(); dyadic.close();
   if (!dynamics || !dyadic) return 2;
   if (!valid) return 1;
+
+
+  // Formal scalar signal and opposing vector interactions, no physical units.
+  const double pi = std::acos(-1.0);
+  const auto wave = [=](double amplitude,double phase,double t,double x) {
+    return amplitude * std::sin(2*pi*(t-x)/8 + phase);
+  };
+  const auto near = [](double a,double b){return std::abs(a-b)<1e-10;};
+  bool rhythm = true, cancellation = true, propagation = true, amplitude = true;
+  std::ofstream signals(dir + "/dyadic-signals.json");
+  if (!signals) return 2;
+  signals << "{\"schema_version\":\"1.0\",\"canon_write\":false,\"ai_calls\":0,"
+          << "\"model\":\"formal-discrete-signal\",\"period_steps\":8,\"samples\":[";
+  for (int t=0;t<=16;++t) {
+    const double a = wave(2,0,t,0), b = wave(2,pi,t,0);
+    rhythm = rhythm && near(a,wave(2,0,t+8,0));
+    cancellation = cancellation && near(a+b,0);
+    propagation = propagation && near(wave(2,0,t,1),wave(2,0,t-1,0));
+    amplitude = amplitude && near(wave(4,0,t,0),2*a) && near(wave(1,0,t,0),a/2);
+    if(t) signals << ',';
+    signals << "{\"step\":" << t << ",\"positive\":" << a << ",\"opposite\":" << b
+            << ",\"amplified\":" << wave(4,0,t,0) << ",\"attenuated\":" << wave(1,0,t,0)
+            << ",\"propagated\":" << wave(2,0,t,1) << '}';
+  }
+  const auto resultant = [](Pt a,Pt b){return Pt{a.x+b.x,a.y+b.y};};
+  const Pt balanced = resultant({8,0},{-8,0});
+  const Pt resisted = resultant({8,0},{-2,0});
+  const bool interaction = balanced.x==0 && balanced.y==0 && resisted.x==6 && resisted.y==0;
+  signals << "],\"interaction\":{\"opposed_resultant\":[" << balanced.x << ',' << balanced.y
+          << "],\"resisted_resultant\":[" << resisted.x << ',' << resisted.y << "]},\"checks\":{"
+          << "\"periodicity\":" << (rhythm?"true":"false")
+          << ",\"phase_cancellation\":" << (cancellation?"true":"false")
+          << ",\"propagation_delay\":" << (propagation?"true":"false")
+          << ",\"dyadic_amplitude\":" << (amplitude?"true":"false")
+          << ",\"vector_resultant\":" << (interaction?"true":"false") << "}}\n";
+  signals.close();
+  if (!signals) return 2;
+  if (!rhythm || !cancellation || !propagation || !amplitude || !interaction) return 1;
 
   if (!polarityTwice || !mirrorTwice || !rotationFour || !scaleInverse || !moveRoundTrip
       || !reverseTwice || !projectionLosesY || !equilibrium) {
