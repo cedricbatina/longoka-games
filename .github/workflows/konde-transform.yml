@@ -17,6 +17,10 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -pedantic native/konde-metric/geometry_construction_test.cpp -o geometry_test
           ./geometry_test
+      - name: Test formal dynamics primitives
+        run: |
+          g++ -std=c++17 -Wall -Wextra -pedantic native/konde-metric/dynamics_test.cpp -o dynamics_test
+          ./dynamics_test
       - name: Compile and run the existing formal transform
         run: |
           set -euo pipefail
