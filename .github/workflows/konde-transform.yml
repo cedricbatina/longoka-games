@@ -69,6 +69,22 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -pedantic native/konde-metric/image_analysis_test.cpp -o image_analysis_test
           ./image_analysis_test
+      - name: Verify native metrics JSON interface
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -pedantic native/konde-metric/media_metrics.cpp -o media_metrics
+          python3 - <<'PY'
+          import json, subprocess
+          def measure(mode, data):
+              return json.loads(subprocess.check_output(["./media_metrics",mode],input=data,text=True))
+          a=measure("audio","48000 4 -1 1 -1 1")
+          assert a["schema_version"]=="native-media-metrics.v1"
+          assert a["audio"]["rms"]==1 and a["audio"]["sample_rate"]==48000
+          i=measure("image","3 3 0 0 1 0 0 1 0 0 1")
+          assert i["image"]["sharpness"]>0 and i["image"]["width"]==3
+          for mode,data in [("audio","48000 1 2"),("audio","48000 2 0"),("image","3 3 0"),("audio","48000 1 0 extra")]:
+              p=subprocess.run(["./media_metrics",mode],input=data,text=True,capture_output=True)
+              assert p.returncode!=0 and not p.stdout
+          PY
       - name: Compile and run the existing formal transform
         run: |
           set -euo pipefail
