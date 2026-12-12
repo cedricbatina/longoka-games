@@ -65,6 +65,10 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -pedantic native/konde-metric/audio_analysis_test.cpp -o audio_analysis_test
           ./audio_analysis_test
+      - name: Test native image analysis
+        run: |
+          g++ -std=c++17 -Wall -Wextra -pedantic native/konde-metric/image_analysis_test.cpp -o image_analysis_test
+          ./image_analysis_test
       - name: Compile and run the existing formal transform
         run: |
           set -euo pipefail
