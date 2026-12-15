@@ -39,5 +39,24 @@ int main(){
   catch(const std::domain_error&){rejected=true;}
   check(rejected);
 
+  ScalarGrid2D white(5,5,1);
+  auto empty=analyze_visual_mass(white,1);
+  check(!empty.has_mass && near(empty.occupied_fraction,0));
+  white.at(0,2)=0;
+  auto dark=analyze_visual_mass(white,1);
+  check(dark.has_mass && near(dark.centroid,{0.1,0.5}));
+  check(near(dark.left_fraction,1) && near(dark.top_fraction,0.5));
+  check(near(dark.occupied_fraction,0.04));
+  ScalarGrid2D black(5,5,0);
+  black.at(0,2)=1;
+  auto light=analyze_visual_mass(black,0);
+  check(near(light.centroid,dark.centroid));
+  white.at(4,2)=0;
+  auto balanced=analyze_visual_mass(white,1);
+  check(near(balanced.centroid,{0.5,0.5}) && near(balanced.left_fraction,0.5));
+  rejected=false;
+  try{analyze_visual_mass(white,1,0);}catch(const std::domain_error&){rejected=true;}
+  check(rejected);
+
   std::cout<<"image analysis invariants OK\n";
 }
