@@ -111,4 +111,46 @@ inline Vec2 centroid_offset_from_center(const ScalarGrid2D& image) {
   return metrics.intensity_centroid-center;
 }
 
+
+/** Contrast relative to a caller-supplied uniform background, not human saliency.
+ * Coordinates are normalized pixel centers. No inference of artistic quality.
+ */
+struct VisualMassMetrics {
+  double mean_contrast = 0;
+  double occupied_fraction = 0;
+  double left_fraction = 0;
+  double top_fraction = 0;
+  Vec2 centroid{0.5,0.5};
+  bool has_mass = false;
+};
+
+inline VisualMassMetrics analyze_visual_mass(const ScalarGrid2D& image,
+    double background, double threshold=0.1) {
+  require_image_grid(image);
+  if(image.values.size()!=image.width*image.height ||
+     !std::isfinite(background)||background<0||background>1||
+     !std::isfinite(threshold)||threshold<=0||threshold>1)
+    throw std::domain_error("invalid visual mass input");
+  VisualMassMetrics out;
+  double mass=0,wx=0,wy=0,left=0,top=0;
+  std::size_t occupied=0;
+  for(std::size_t y=0;y<image.height;++y)for(std::size_t x=0;x<image.width;++x){
+    const double v=image.at(x,y);
+    if(v<0||v>1)throw std::domain_error("non-normalized image");
+    const double w=std::abs(v-background);
+    const double nx=(x+0.5)/image.width,ny=(y+0.5)/image.height;
+    mass+=w;wx+=w*nx;wy+=w*ny;
+    left+=w*(nx<0.5?1:nx==0.5?0.5:0);
+    top+=w*(ny<0.5?1:ny==0.5?0.5:0);
+    if(w>=threshold)++occupied;
+  }
+  out.mean_contrast=mass/image.values.size();
+  out.occupied_fraction=static_cast<double>(occupied)/image.values.size();
+  if(mass>0){
+    out.has_mass=true;out.centroid={wx/mass,wy/mass};
+    out.left_fraction=left/mass;out.top_fraction=top/mass;
+  }
+  return out;
+}
+
 } // namespace kongo_math
