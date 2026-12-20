@@ -4,11 +4,16 @@ on:
     paths:
       - 'backend-java/src/**'
       - 'backend-java/pom.xml'
+      - 'native/konde-metric/**'
       - 'backend-java/run-noun-divergence.mjs'
       - 'backend-java/run-noun-divergence.test.mjs'
       - '.github/workflows/nzeyitu-java-check.yml'
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   java:
     runs-on: ubuntu-latest
