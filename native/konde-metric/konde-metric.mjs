@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process'
+import { resolve } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
@@ -35,11 +37,33 @@ export function kondeMetricReport(metric) {
   }
 }
 
+export function measureKondeNative(file, repeats, runtime) {
+  if (!Number.isSafeInteger(repeats) || repeats < 1 || repeats > 2147483647) throw new Error('KONDE_INVALID_REPEATS')
+  const wsl = process.platform === 'win32' && runtime.startsWith('wsl:')
+  const bin = wsl ? runtime.slice(4) : runtime
+  if (wsl && !bin.startsWith('/')) throw new Error('KONDE_WSL_ABSOLUTE_PATH_REQUIRED')
+  const input = wsl ? execFileSync('wsl.exe', ['-d', 'Ubuntu', '--exec', 'wslpath', '-a', resolve(file)], {encoding:'utf8', timeout:30000}).trim() : resolve(file)
+  const raw = execFileSync(wsl ? 'wsl.exe' : bin, wsl ? ['-d','Ubuntu','--exec',bin,input,String(repeats)] : [input,String(repeats)], {encoding:'utf8',timeout:120000})
+  const report = JSON.parse(raw)
+  if (report.schema_version !== '1.0' || report.external_id !== 'konde:metric-simulation' || report.source !== 'longoka-games' || report.canon_write !== false || report.hypothesis_status !== 'not-canon' || report.repeats !== repeats || !['coordinates','multiple_of_5','multiple_of_40','multiple_of_400','input_bytes','compute_us','process_us'].every(k => Number.isSafeInteger(report[k]) && report[k] >= 0)) throw new Error('KONDE_NATIVE_INVALID_REPORT')
+  report.compute_ms = Math.round(report.compute_us / 1000)
+  report.process_ms = Math.round(report.process_us / 1000)
+  report.elapsed_ms = report.compute_ms
+  return report
+}
+
 const invoked = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href
 if (invoked) {
   const processStarted = performance.now()
   const source = readFileSync(process.argv[2], 'utf8')
   const repeats = Math.max(1, Number(process.argv[3] || 1))
+  const runtime = process.env.KONDE_METRIC_RUNTIME
+  if (runtime) {
+    const report = measureKondeNative(process.argv[2], repeats, runtime)
+    const expected = kondeMetricReport(measureKondeSource(source))
+    if (Object.keys(expected).some(k => expected[k] !== report[k]) || report.input_bytes !== Buffer.byteLength(source)) throw new Error('KONDE_NATIVE_PARITY_MISMATCH')
+    process.stdout.write(JSON.stringify(report) + '\n')
+  } else {
   const computeStarted = performance.now()
   let metric = measureKondeSource(source)
   for (let i = 1; i < repeats; i += 1) metric = measureKondeSource(source)
@@ -50,4 +74,5 @@ if (invoked) {
   report.process_ms = Math.round(performance.now() - processStarted)
   report.elapsed_ms = report.compute_ms
   process.stdout.write(JSON.stringify(report) + '\n')
+  }
 }
