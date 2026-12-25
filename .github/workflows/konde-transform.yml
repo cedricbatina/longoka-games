@@ -85,6 +85,18 @@ jobs:
           assert a["audio"]["rms"]==1 and a["audio"]["sample_rate"]==48000
           i=measure("image","3 3 0 0 1 0 0 1 0 0 1")
           assert i["image"]["sharpness"]>0 and i["image"]["width"]==3
+          mass=measure("visual-mass","3 3 1 0.1 0 1 1 1 1 1 1 1 1")
+          assert mass["schema_version"]=="native-visual-mass.v1"
+          assert mass["has_mass"] is True
+          assert abs(mass["centroid_x"]-1/6)<1e-12
+          assert abs(mass["centroid_y"]-1/6)<1e-12
+          assert abs(mass["occupied_fraction"]-1/9)<1e-12
+          assert mass["left_fraction"]==1 and mass["top_fraction"]==1
+          empty=measure("visual-mass","2 2 1 0.1 1 1 1 1")
+          assert empty["has_mass"] is False and empty["occupied_fraction"]==0
+          for data in ["1 1 1 0 1","1 1 1 0.1 2","2 2 1 0.1 1","1 1 1 0.1 1 extra"]:
+              p=subprocess.run(["./media_metrics","visual-mass"],input=data,text=True,capture_output=True)
+              assert p.returncode!=0 and not p.stdout
           for mode,data in [("audio","48000 1 2"),("audio","48000 2 0"),("image","3 3 0"),("audio","48000 1 0 extra")]:
               p=subprocess.run(["./media_metrics",mode],input=data,text=True,capture_output=True)
               assert p.returncode!=0 and not p.stdout
