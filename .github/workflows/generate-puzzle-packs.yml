@@ -31,16 +31,6 @@ jobs:
   premium-packs:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-          cache: maven
-
       - name: Resolve biweekly cadence
         id: cadence
         if: github.event_name == 'schedule'
@@ -56,6 +46,18 @@ jobs:
             echo "Biweekly export day confirmed (day ${diff_days})."
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Checkout
+        if: github.event_name != 'schedule' || steps.cadence.outputs.run == 'true'
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        if: github.event_name != 'schedule' || steps.cadence.outputs.run == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
 
       - name: Export premium JSON (kg + ln)
         if: github.event_name != 'schedule' || steps.cadence.outputs.run == 'true'
