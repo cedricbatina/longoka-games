@@ -24,3 +24,11 @@ test('the published step is not the unvalidated five-to-one hypothesis', () => {
   assert.equal(publishedMetric.multipleOf5, publishedMetric.coordinates)
   assert.ok(publishedMetric.multipleOf400 < publishedMetric.coordinates)
 })
+
+test('the existing native consumer contract stays explicit', () => {
+  const fixture = readFileSync(new URL('./konde-parity-fixture.svg', import.meta.url), 'utf8')
+  const report = kondeMetricReport(measureKondeSource(fixture))
+  assert.equal(report.source, 'longoka-games')
+  assert.equal(report.canon_write, false)
+  assert.equal(report.hypothesis_status, 'not-canon')
+})

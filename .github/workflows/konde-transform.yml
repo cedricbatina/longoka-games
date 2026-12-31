@@ -101,6 +101,11 @@ jobs:
               p=subprocess.run(["./media_metrics",mode],input=data,text=True,capture_output=True)
               assert p.returncode!=0 and not p.stdout
           PY
+      - name: Verify JS consumer parity with existing Kondé metric
+        run: |
+          set -euo pipefail
+          g++ -O2 -std=c++17 -Wall -Wextra -pedantic native/konde-metric/konde_metric.cpp -o konde_metric
+          KONDE_METRIC_RUNTIME="$PWD/konde_metric" node native/konde-metric/konde-metric.mjs native/konde-metric/konde-parity-fixture.svg 3
       - name: Compile and run the existing formal transform
         run: |
           set -euo pipefail
